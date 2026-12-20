@@ -1,0 +1,205 @@
+import Foundation
+
+/// Folds the server's per-session event stream (`event` / `event_replay`
+/// frames, each `{seq, event: {eventType, timestamp, data}}`) into chat rows.
+///
+/// Mirrors the parts of upstream `packages/client/src/lib/chat/event-reducer.ts`
+/// a phone needs: user / assistant messages with streaming + thinking, tool
+/// executions with output, errors. `message_update` carries the full partial
+/// message, so streaming is "replace the current assistant row".
+struct TranscriptReducer: Sendable {
+    private(set) var items: [ChatItem] = []
+    private(set) var lastSeq: Int = 0
+    private(set) var stats = SessionStats()
+
+    private var indexById: [String: Int] = [:]
+    private var openAssistantId: String?
+    private var counter = 0
+
+    mutating func reset() {
+        self = TranscriptReducer()
+    }
+
+    /// Apply one event. Returns false when it was a duplicate (seq already seen).
+    @discardableResult
+    mutating func apply(seq: Int?, event: JSONValue) -> Bool {
+        if let seq {
+            if seq <= lastSeq { return false }
+            lastSeq = seq
+        }
+        guard let type = event["eventType"]?.string else { return true }
+        let data = event["data"] ?? .null
+        let ts = event["timestamp"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) }
+
+        switch type {
+        case "message_start":
+            handleMessage(data["message"], timestamp: ts, final: false)
+        case "message_update":
+            handleMessage(data["message"], timestamp: ts, final: false)
+        case "message_end":
+            handleMessage(data["message"], timestamp: ts, final: true)
+        case "tool_execution_start", "tool_call":
+            let id = data["toolCallId"]?.string ?? nextId("tc")
+            let name = data["toolName"]?.string ?? "tool"
+            let args = data["args"] ?? data["input"]
+            upsertTool(id: id) { t in
+                t.name = name
+                if t.args == nil { t.args = args }
+                if t.startedAt == nil { t.startedAt = ts }
+            } create: {
+                ToolCall(id: id, name: name, args: args, output: "", isError: false, running: true,
+                         durationMs: nil, startedAt: ts)
+            }
+        case "tool_execution_update":
+            let id = data["toolCallId"]?.string ?? ""
+            if let partial = Self.text(of: data["partialResult"]?["content"]), !partial.isEmpty {
+                upsertTool(id: id) { $0.output = partial } create: { nil }
+            }
+        case "tool_execution_end", "tool_result":
+            let id = data["toolCallId"]?.string ?? ""
+            let output = Self.text(of: data["result"]?["content"] ?? data["content"])
+                ?? data["result"]?["structuredContent"]?["output"]?.string
+                ?? data["structuredContent"]?["output"]?.string
+                ?? ""
+            let isError = data["isError"]?.bool ?? false
+            let duration = data["durationMs"]?.double
+            upsertTool(id: id) { t in
+                if !output.isEmpty { t.output = output }
+                t.isError = t.isError || isError
+                t.running = false
+                if let duration { t.durationMs = duration }
+            } create: {
+                ToolCall(id: id, name: data["toolName"]?.string ?? "tool", args: data["input"],
+                         output: output, isError: isError, running: false, durationMs: duration, startedAt: ts)
+            }
+        case "agent_end":
+            closeAssistant()
+            markRunningToolsDone()
+            if let err = data["error"]?.string ?? data["error"]?["message"]?.string {
+                append(.notice(Notice(id: nextId("n"), kind: .error, text: err)))
+            }
+        case "stats_update":
+            if let v = data["tokensIn"]?.double { stats.tokensIn = v }
+            if let v = data["tokensOut"]?.double { stats.tokensOut = v }
+            if let v = data["cost"]?.double { stats.cost = v }
+            if let cu = data["contextUsage"] {
+                if let t = cu["tokens"]?.double { stats.contextTokens = t }
+                if let w = cu["contextWindow"]?.double ?? cu["window"]?.double { stats.contextWindow = w }
+            }
+        case "session_compact":
+            append(.notice(Notice(id: nextId("n"), kind: .info, text: "Context compacted")))
+        default:
+            break
+        }
+        return true
+    }
+
+    // MARK: - Messages
+
+    private mutating func handleMessage(_ message: JSONValue?, timestamp: Date?, final: Bool) {
+        guard let message, let role = message["role"]?.string else { return }
+        switch role {
+        case "user":
+            // Only add on start; message_end repeats the same user message.
+            if final { return }
+            let (text, images) = Self.userContent(message["content"])
+            append(.user(UserMessage(id: nextId("u"), text: text, imageCount: images,
+                                     timestamp: timestamp)))
+        case "assistant":
+            let content = message["content"]
+            let text = Self.joined(content, kind: "text", field: "text")
+            let thinking = Self.joined(content, kind: "thinking", field: "thinking")
+            let err = message["stopReason"]?.string == "error" ? message["errorMessage"]?.string : nil
+            let model = message["model"]?.string
+            if let id = openAssistantId, let idx = indexById[id], case .assistant(var m) = items[idx] {
+                // Never let a shorter snapshot erase streamed text.
+                if !text.isEmpty { m.text = text }
+                if !thinking.isEmpty { m.thinking = thinking }
+                m.model = model ?? m.model
+                m.errorMessage = err ?? m.errorMessage
+                m.streaming = !final
+                items[idx] = .assistant(m)
+            } else {
+                let id = nextId("a")
+                append(.assistant(AssistantMessage(id: id, text: text, thinking: thinking, model: model,
+                                                   streaming: !final, errorMessage: err,
+                                                   timestamp: timestamp)))
+                openAssistantId = id
+            }
+            if final { openAssistantId = nil }
+        default:
+            // toolResult / custom / system roles are represented via tool rows.
+            break
+        }
+    }
+
+    private mutating func closeAssistant() {
+        guard let id = openAssistantId, let idx = indexById[id], case .assistant(var m) = items[idx] else {
+            openAssistantId = nil
+            return
+        }
+        m.streaming = false
+        items[idx] = .assistant(m)
+        openAssistantId = nil
+    }
+
+    private mutating func markRunningToolsDone() {
+        for (i, item) in items.enumerated() {
+            if case .tool(var t) = item, t.running {
+                t.running = false
+                items[i] = .tool(t)
+            }
+        }
+    }
+
+    // MARK: - Tools
+
+    private mutating func upsertTool(id: String, update: (inout ToolCall) -> Void, create: () -> ToolCall?) {
+        let key = "tool-" + id
+        if let idx = indexById[key], case .tool(var t) = items[idx] {
+            update(&t)
+            items[idx] = .tool(t)
+        } else if let t = create() {
+            closeAssistant()
+            append(.tool(t))
+        }
+    }
+
+    // MARK: - Helpers
+
+    private mutating func append(_ item: ChatItem) {
+        indexById[item.id] = items.count
+        items.append(item)
+    }
+
+    private mutating func nextId(_ prefix: String) -> String {
+        counter += 1
+        return "\(prefix)\(counter)"
+    }
+
+    static func joined(_ content: JSONValue?, kind: String, field: String) -> String {
+        if let s = content?.string { return kind == "text" ? s : "" }
+        guard let parts = content?.array else { return "" }
+        return parts.compactMap { p -> String? in
+            guard p["type"]?.string == kind else { return nil }
+            return p[field]?.string
+        }.joined(separator: "\n")
+    }
+
+    static func userContent(_ content: JSONValue?) -> (String, Int) {
+        if let s = content?.string { return (s, 0) }
+        let parts = content?.array ?? []
+        let text = parts.compactMap { $0["type"]?.string == "text" ? $0["text"]?.string : nil }
+            .joined(separator: "\n")
+        let images = parts.filter { $0["type"]?.string == "image" }.count
+        return (text, images)
+    }
+
+    static func text(of content: JSONValue?) -> String? {
+        if let s = content?.string { return s }
+        guard let parts = content?.array else { return nil }
+        let text = parts.compactMap { $0["type"]?.string == "text" ? $0["text"]?.string : nil }
+            .joined(separator: "\n")
+        return text
+    }
+}
