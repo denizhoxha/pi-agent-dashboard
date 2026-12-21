@@ -1,8 +1,44 @@
 import XCTest
+import UIKit
 @testable import PiDashboard
 
 @MainActor
 final class ComposerTests: XCTestCase {
+    private func tempFile(_ name: String, _ data: Data) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url)
+        return url
+    }
+
+    func testTextAndCodeFilesAttachAsLabelledBlocks() throws {
+        guard case .file(let f) = FileAttachment.read(try tempFile("main.go", Data("package main\n".utf8)))
+        else { return XCTFail("text file should attach") }
+        XCTAssertEqual(f.name, "main.go")
+        XCTAssertEqual(PromptFile.compose("Review this", files: [f]),
+                       "Review this\n\n<file name=\"main.go\">\npackage main\n\n</file>")
+        XCTAssertEqual(PromptFile.compose("", files: [f]), "<file name=\"main.go\">\npackage main\n\n</file>")
+        XCTAssertEqual(PromptFile.compose("plain", files: []), "plain")
+    }
+
+    func testBinaryFilesAreRefusedAndImagesBecomeImages() throws {
+        guard case .failure(let why) = FileAttachment.read(try tempFile("blob.bin", Data([0, 159, 146, 150, 0])))
+        else { return XCTFail("binary must be refused") }
+        XCTAssertTrue(why.contains("blob.bin"))
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).pngData { ctx in
+            UIColor.red.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }
+        guard case .image = FileAttachment.read(try tempFile("dot.png", png)) else { return XCTFail("png → image") }
+    }
+
+    func testLongFilesAreTruncated() throws {
+        let big = String(repeating: "x", count: FileAttachment.maxChars + 10)
+        guard case .file(let f) = FileAttachment.read(try tempFile("big.txt", Data(big.utf8))) else { return XCTFail() }
+        XCTAssertTrue(f.text.hasSuffix("… (truncated)"))
+        XCTAssertLessThan(f.text.count, FileAttachment.maxChars + 20)
+    }
+
     func testQueryParsingAndCompletion() {
         XCTAssertEqual(ComposerQuery.parse("/comp"), .command("comp"))
         XCTAssertNil(ComposerQuery.parse("/compact now"))

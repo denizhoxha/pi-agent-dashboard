@@ -15,15 +15,19 @@ struct Composer: View {
     var thinkingLevel: String?
     var onPickThinking: (String) -> Void = { _ in }
     @Binding var images: [PromptImage]
+    @Binding var files: [PromptFile]
     @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showPhotos = false
+    @State private var showFiles = false
+    @State private var attachError: String?
     let onSend: () -> Void
     let onStop: () -> Void
 
-    private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty }
+    private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !images.isEmpty { AttachmentStrip(images: $images) }
+            if !images.isEmpty || !files.isEmpty { AttachmentStrip(images: $images, files: $files) }
             TextField(placeholder, text: $text, axis: .vertical)
                 .lineLimit(1...8)
                 // Commands and shell lines must reach the agent exactly as typed.
@@ -34,14 +38,34 @@ struct Composer: View {
                 .tint(Theme.accent)
                 .padding(.horizontal, 4)
             HStack(spacing: 8) {
-                PhotosPicker(selection: $photoItems, maxSelectionCount: 4, matching: .images) {
+                Menu {
+                    Button { showPhotos = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
+                    Button { showFiles = true } label: { Label("Files", systemImage: "folder") }
+                } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 30, height: 30)
                         .background(Theme.sunken, in: Circle())
                 }
-                .accessibilityLabel("Attach images")
+                .accessibilityLabel("Attach")
+                .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 4, matching: .images)
+                .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                    guard case .success(let urls) = result else { return }
+                    var problems: [String] = []
+                    for url in urls {
+                        switch FileAttachment.read(url) {
+                        case .image(let img): images.append(img)
+                        case .file(let f): files.append(f)
+                        case .failure(let why): problems.append(why)
+                        }
+                    }
+                    if !problems.isEmpty { attachError = problems.joined(separator: "\n") }
+                }
+                .alert("Couldn't attach", isPresented: Binding(get: { attachError != nil },
+                                                               set: { if !$0 { attachError = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: { Text(attachError ?? "") }
                 .onChange(of: photoItems) { _, items in
                     guard !items.isEmpty else { return }
                     Task {

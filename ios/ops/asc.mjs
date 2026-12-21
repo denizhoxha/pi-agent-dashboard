@@ -5,7 +5,8 @@
 //   node ios/ops/asc.mjs wait-build  --version 1.0.1 --build 3 [--timeout 3600]
 //   node ios/ops/asc.mjs testflight  --version 1.0.1 --build 3 --notes notes.txt
 //   node ios/ops/asc.mjs production  --version 1.0.1 --build 3 [--whats-new notes.txt] [--submit]
-//   node ios/ops/asc.mjs status
+//   node ios/ops/asc.mjs status          (builds, review states, groups, testers + their invite state)
+//   node ios/ops/asc.mjs invite          (re-send TestFlight invites to the internal group)
 //
 // Credentials come from the environment (lib.sh loads ~/.appstoreconnect/pigo.env):
 //   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH, REVIEW_CONTACT_{FIRST,LAST,EMAIL,PHONE}
@@ -333,8 +334,12 @@ async function status(appId) {
   const builds = (await get(`/v1/builds?filter[app]=${appId}&sort=-uploadedDate&limit=5&include=preReleaseVersion`));
   const pre = Object.fromEntries((builds.included || []).map((p) => [p.id, p.attributes.version]));
   for (const b of builds.data) out(`BUILD_${pre[b.relationships.preReleaseVersion.data.id]}_(${b.attributes.version})`, `${b.attributes.processingState}${b.attributes.expired ? " expired" : ""}`);
-  for (const g of (await get(`/v1/apps/${appId}/betaGroups`)).data)
-    out(`GROUP_${g.attributes.name.replace(/\W+/g, "_")}`, g.attributes.isInternalGroup ? "internal" : (g.attributes.publicLink || "no public link yet"));
+  for (const g of (await get(`/v1/apps/${appId}/betaGroups`)).data) {
+    const gname = g.attributes.name.replace(/\W+/g, "_");
+    out(`GROUP_${gname}`, g.attributes.isInternalGroup ? "internal" : (g.attributes.publicLink || "no public link yet"));
+    for (const t of (await get(`/v1/betaGroups/${g.id}/betaTesters?limit=50`)).data)
+      out(`TESTER_${gname}_${t.attributes.email}`, `${t.attributes.state || "?"} (${t.attributes.inviteType || "?"})`);
+  }
   out("APP_STORE_LINK", `https://apps.apple.com/app/id${appId}`);
   console.log("RESULT: OK");
 }
@@ -351,6 +356,15 @@ try {
     case "testflight": needVB(); await testflight(a.id, version, build, opt("notes") ? readFileSync(opt("notes"), "utf8").trim().slice(0, 4000) : `PiGo ${version} (${build})`); break;
     case "production": needVB(); await production(a.id, version, build, opt("submit") === true); break;
     case "status": await status(a.id); break;
+    case "invite": {
+      const g = (await get(`/v1/apps/${a.id}/betaGroups`)).data.find((x) => x.attributes.name === META.beta.internalGroup);
+      if (!g) fail(`no group ${META.beta.internalGroup}`);
+      for (const t of (await get(`/v1/betaGroups/${g.id}/betaTesters?limit=50`)).data) {
+        await post("/v1/betaTesterInvitations", { data: { type: "betaTesterInvitations", relationships: { app: rel("apps", a.id), betaTester: rel("betaTesters", t.id) } } }, { allow: [409, 422] });
+        out("INVITED", t.attributes.email);
+      }
+      console.log("RESULT: OK"); break;
+    }
     default: fail(`unknown command ${cmd}`);
   }
 } catch (e) { fail(e.message); }

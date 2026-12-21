@@ -253,6 +253,22 @@ struct PromptImage: Hashable, Sendable, Identifiable {
     var json: JSONValue { ["type": "image", "data": .string(data), "mimeType": .string(mimeType)] }
 }
 
+/// A non-image file sent with a prompt. The protocol only carries images, so files
+/// travel as text: code/text as-is, PDFs as their extracted text.
+struct PromptFile: Hashable, Sendable, Identifiable {
+    let id = UUID()
+    var name: String
+    var text: String
+
+    /// The message followed by each file as a labelled block the agent can read.
+    static func compose(_ message: String, files: [PromptFile]) -> String {
+        guard !files.isEmpty else { return message }
+        let blocks = files.map { "<file name=\"\($0.name)\">\n\($0.text)\n</file>" }
+        let head = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ((head.isEmpty ? [] : [head]) + blocks).joined(separator: "\n\n")
+    }
+}
+
 enum ThinkingLevel {
     static let all = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 }

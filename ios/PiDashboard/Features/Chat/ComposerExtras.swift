@@ -1,3 +1,5 @@
+import PDFKit
+import UniformTypeIdentifiers
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -58,6 +60,7 @@ struct ComposerSuggestions: View {
 /// Thumbnails of images attached to the next prompt.
 struct AttachmentStrip: View {
     @Binding var images: [PromptImage]
+    @Binding var files: [PromptFile]
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -77,6 +80,19 @@ struct AttachmentStrip: View {
                         .offset(x: 5, y: -5)
                         .accessibilityLabel("Remove image")
                     }
+                }
+                ForEach(files) { file in
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc.text").foregroundStyle(.secondary)
+                        Text(file.name).font(.footnote.weight(.medium)).lineLimit(1).frame(maxWidth: 160)
+                        Button { files.removeAll { $0.id == file.id } } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .accessibilityLabel("Remove \(file.name)")
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 56)
+                    .background(Theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
             }
             .padding(.top, 6)
@@ -99,5 +115,39 @@ enum ImageEncoder {
         }
         guard let jpeg = resized.jpegData(compressionQuality: 0.8) else { return nil }
         return PromptImage(mimeType: "image/jpeg", data: jpeg.base64EncodedString())
+    }
+}
+
+/// Reads a file picked from the Files app into something a prompt can carry.
+enum FileAttachment {
+    enum Result { case image(PromptImage), file(PromptFile), failure(String) }
+    /// Keeps one file well inside a model's context and a mobile upload.
+    static let maxChars = 200_000
+
+    static func read(_ url: URL) -> Result {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let name = url.lastPathComponent
+        guard let data = try? Data(contentsOf: url) else { return .failure("\(name) couldn't be read.") }
+        let type = UTType(filenameExtension: url.pathExtension)
+        if type?.conforms(to: .image) == true {
+            if let img = ImageEncoder.encode(data) { return .image(img) }
+            return .failure("\(name) isn't an image this device can read.")
+        }
+        if type?.conforms(to: .pdf) == true {
+            guard let text = PDFDocument(data: data)?.string, !text.isEmpty else {
+                return .failure("\(name) has no text to send (scanned PDF?).")
+            }
+            return Self.text(name, text)
+        }
+        guard let text = String(data: data, encoding: .utf8), !text.contains("\0") else {
+            return .failure("\(name) can't be attached: only images, PDFs and text or code files can be sent.")
+        }
+        return Self.text(name, text)
+    }
+
+    private static func text(_ name: String, _ text: String) -> Result {
+        guard text.count > maxChars else { return .file(PromptFile(name: name, text: text)) }
+        return .file(PromptFile(name: name, text: String(text.prefix(maxChars)) + "\n… (truncated)"))
     }
 }

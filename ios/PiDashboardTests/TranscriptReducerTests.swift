@@ -92,4 +92,40 @@ final class TranscriptReducerTests: XCTestCase {
         r.apply(seq: 6, event: ev("message_start", ["message": ["role": "assistant", "content": [["type": "text", "text": "Next"]]]]))
         XCTAssertEqual(r.items.count, 2)
     }
+
+    /// Compacted history (the head of a long session) carries only whole messages:
+    /// tool calls live as `toolCall` blocks in the assistant message and their output
+    /// in a `toolResult` message — no tool_execution events.
+    func testToolCallsAreRebuiltFromCompactedMessages() {
+        func e(_ type: String, _ message: JSONValue) -> JSONValue {
+            ["eventType": .string(type), "timestamp": 1_700_000_000_000, "data": ["message": message]]
+        }
+        var r = TranscriptReducer()
+        let assistant: JSONValue = ["role": "assistant", "content": [
+            ["type": "text", "text": "Let me read it."],
+            ["type": "toolCall", "id": "c1", "name": "read", "arguments": ["path": "docs/a.md"]]]]
+        r.apply(seq: 1, event: e("message_start", assistant))
+        r.apply(seq: 2, event: e("message_end", assistant))
+        let result: JSONValue = ["role": "toolResult", "toolCallId": "c1", "toolName": "read", "durationMs": 6,
+                                 "isError": false, "content": [["type": "text", "text": "# A"]]]
+        r.apply(seq: 3, event: e("message_start", result))
+        r.apply(seq: 4, event: e("message_end", result))
+        XCTAssertEqual(r.items.map(\.id).count, 2)
+        guard case .tool(let t) = r.items.last else { return XCTFail("tool row expected") }
+        XCTAssertEqual(t.name, "read")
+        XCTAssertEqual(t.args?["path"]?.string, "docs/a.md")
+        XCTAssertEqual(t.output, "# A")
+        XCTAssertEqual(t.durationMs, 6)
+        XCTAssertFalse(t.running)
+
+        // Live: the execution event that follows re-uses the row and marks it running.
+        var live = TranscriptReducer()
+        live.apply(seq: 1, event: e("message_end", assistant))
+        live.apply(seq: 2, event: ["eventType": "tool_execution_start", "timestamp": 1_700_000_000_000,
+                                   "data": ["toolCallId": "c1", "toolName": "read", "args": ["path": "docs/a.md"]]])
+        XCTAssertEqual(live.items.count, 2)
+        guard case .tool(let lt) = live.items.last else { return XCTFail() }
+        XCTAssertTrue(lt.running)
+    }
+
 }

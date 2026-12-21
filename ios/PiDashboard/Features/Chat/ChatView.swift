@@ -16,6 +16,7 @@ struct ChatView: View {
     @FocusState private var composerFocused: Bool
     @State private var loadTimedOut = false
     @State private var images: [PromptImage] = []
+    @State private var files: [PromptFile] = []
     @State private var showProcesses = false
 
     private var session: SessionInfo? { store.sessions[sessionId] }
@@ -128,10 +129,11 @@ struct ChatView: View {
                          onPickModel: { store.setModel(sessionId, model: $0) },
                          thinkingLevel: session?.thinkingLevel,
                          onPickThinking: { store.setThinkingLevel(sessionId, level: $0) },
-                         images: $images) {
-                    store.sendPrompt(draft, to: sessionId, delivery: delivery, images: images)
+                         images: $images, files: $files) {
+                    store.sendPrompt(PromptFile.compose(draft, files: files), to: sessionId, delivery: delivery, images: images)
                     draft = ""
                     images = []
+                    files = []
                     followBottom = true
                     composerFocused = false
                 } onStop: {
