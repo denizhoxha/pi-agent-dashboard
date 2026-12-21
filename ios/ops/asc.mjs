@@ -4,7 +4,7 @@
 //   node ios/ops/asc.mjs check
 //   node ios/ops/asc.mjs wait-build  --version 1.0.1 --build 3 [--timeout 3600]
 //   node ios/ops/asc.mjs testflight  --version 1.0.1 --build 3 --notes notes.txt
-//   node ios/ops/asc.mjs production  --version 1.0.1 --build 3 [--whats-new notes.txt] [--exclude-eu] [--submit]
+//   node ios/ops/asc.mjs production  --version 1.0.1 --build 3 [--whats-new notes.txt] [--exclude-eu] [--replace-in-review] [--submit]
 //   node ios/ops/asc.mjs status          (builds, review states, groups, testers + their invite state)
 //   node ios/ops/asc.mjs invite          (re-send TestFlight invites to the internal group)
 //
@@ -277,6 +277,23 @@ async function ensureAppInfo(appId) {
   await patchAttrs("apps", appId, { contentRightsDeclaration: META.contentRightsDeclaration });
 }
 
+/** --replace-in-review: take a version that is still waiting for review out of review, so a
+ *  newer build can be submitted instead. Never touches a version already in review or approved. */
+async function withdrawWaiting(appId) {
+  const subs = (await get(`/v1/reviewSubmissions?filter[app]=${appId}&filter[platform]=IOS&filter[state]=WAITING_FOR_REVIEW`)).data;
+  if (!subs.length) return false;
+  for (const rs of subs) {
+    log("taking the waiting version out of App Review");
+    await patchAttrs("reviewSubmissions", rs.id, { canceled: true });
+  }
+  for (let i = 0; i < 20; i++) {   // the version becomes editable again shortly after
+    const vs = (await get(`/v1/apps/${appId}/appStoreVersions?filter[platform]=IOS&limit=10`)).data;
+    if (!vs.some((v) => vstate(v) === "WAITING_FOR_REVIEW")) return true;
+    await sleep(3000);
+  }
+  fail("the withdrawn version did not leave review in time — check App Store Connect");
+}
+
 async function ensureVersion(appId, version) {
   const vs = (await get(`/v1/apps/${appId}/appStoreVersions?filter[platform]=IOS&limit=50`)).data;
   const live = vs.some((v) => vstate(v) === "READY_FOR_SALE" || vstate(v) === "READY_FOR_DISTRIBUTION");
@@ -314,6 +331,7 @@ async function uploadScreenshots(locId) {
 
 async function production(appId, version, buildNo, submit) {
   const b = await waitBuild(appId, version, buildNo, Number(opt("timeout", 3600)));
+  if (opt("replace-in-review") === true && await withdrawWaiting(appId)) out("WITHDRAWN", "previous version taken out of review");
   await ensurePricingAndAvailability(appId);
   await ensureTerritories(appId);
   await ensureAppInfo(appId);
