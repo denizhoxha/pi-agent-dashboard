@@ -194,6 +194,7 @@ final class DashboardStore {
         }
         viewing = sessionId
         send(["type": "session_view", "sessionId": .string(sessionId)])
+        if commands[sessionId] == nil { requestCommands(sessionId) }
     }
 
     func close(sessionId: String) {
@@ -213,11 +214,39 @@ final class DashboardStore {
 
     enum Delivery: String { case steer, followUp }
 
-    func sendPrompt(_ text: String, to sessionId: String, delivery: Delivery = .followUp) {
+    func sendPrompt(_ text: String, to sessionId: String, delivery: Delivery = .followUp, images: [PromptImage] = []) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        send(["type": "send_prompt", "sessionId": .string(sessionId), "text": .string(trimmed),
-                    "delivery": .string(delivery.rawValue)])
+        guard !trimmed.isEmpty || !images.isEmpty else { return }
+        var msg: [String: JSONValue] = ["type": "send_prompt", "sessionId": .string(sessionId), "text": .string(trimmed),
+                                        "delivery": .string(delivery.rawValue)]
+        if !images.isEmpty { msg["images"] = .array(images.map(\.json)) }
+        send(.object(msg))
+    }
+
+    func setThinkingLevel(_ sessionId: String, level: String) {
+        send(["type": "set_thinking_level", "sessionId": .string(sessionId), "level": .string(level)])
+    }
+
+    // MARK: - Composer suggestions
+
+    private(set) var commands: [String: [SlashCommand]] = [:]
+    private(set) var fileSuggestions: [String: (query: String, files: [FileSuggestion])] = [:]
+
+    func requestCommands(_ sessionId: String) {
+        send(["type": "request_commands", "sessionId": .string(sessionId)])
+    }
+
+    /// Commands matching `prefix`: built-ins first, then the session's own.
+    func commandSuggestions(_ sessionId: String, prefix: String) -> [SlashCommand] {
+        var seen = Set<String>()
+        let all = (SlashCommand.builtins + (commands[sessionId] ?? [])).filter { seen.insert($0.name).inserted }
+        let p = prefix.lowercased()
+        return all.filter { p.isEmpty || $0.name.lowercased().hasPrefix(p) }
+            + all.filter { !p.isEmpty && !$0.name.lowercased().hasPrefix(p) && $0.name.lowercased().contains(p) }
+    }
+
+    func listFiles(_ sessionId: String, query: String) {
+        send(["type": "list_files", "sessionId": .string(sessionId), "query": .string(query)])
     }
 
     func abort(_ sessionId: String) {
@@ -471,6 +500,22 @@ final class DashboardStore {
             if frame["success"]?.bool == false {
                 pendingSpawn = nil
                 toast = Toast(text: frame["message"]?.string ?? "Couldn't start a session.", isError: true)
+            }
+        case "commands_list":
+            if let sid = frame["sessionId"]?.string {
+                commands[sid] = (frame["commands"]?.array ?? []).compactMap { c in
+                    guard let name = c["name"]?.string else { return nil }
+                    return SlashCommand(name: name.hasPrefix("/") ? String(name.dropFirst()) : name,
+                                        description: c["description"]?.string, source: c["source"]?.string ?? "")
+                }
+            }
+        case "files_list":
+            if let sid = frame["sessionId"]?.string {
+                let files = (frame["files"]?.array ?? []).compactMap { f -> FileSuggestion? in
+                    guard let path = f["path"]?.string else { return nil }
+                    return FileSuggestion(path: path, isDirectory: f["isDirectory"]?.bool ?? false)
+                }
+                fileSuggestions[sid] = (frame["query"]?.string ?? "", files)
             }
         case "queue_update":
             if let sid = frame["sessionId"]?.string { queues[sid] = SessionQueue(frame: frame) }

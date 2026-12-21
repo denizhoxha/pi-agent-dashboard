@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// Card-style composer: text on top, options (model, delivery) and the
@@ -11,13 +12,18 @@ struct Composer: View {
     var model: String?
     var models: [String] = []
     var onPickModel: (String) -> Void = { _ in }
+    var thinkingLevel: String?
+    var onPickThinking: (String) -> Void = { _ in }
+    @Binding var images: [PromptImage]
+    @State private var photoItems: [PhotosPickerItem] = []
     let onSend: () -> Void
     let onStop: () -> Void
 
-    private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !images.isEmpty { AttachmentStrip(images: $images) }
             TextField(placeholder, text: $text, axis: .vertical)
                 .lineLimit(1...8)
                 .focused(focused)
@@ -25,7 +31,26 @@ struct Composer: View {
                 .tint(Theme.ink)
                 .padding(.horizontal, 4)
             HStack(spacing: 8) {
+                PhotosPicker(selection: $photoItems, maxSelectionCount: 4, matching: .images) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 30, height: 30)
+                        .background(Theme.sunken, in: Circle())
+                }
+                .accessibilityLabel("Attach images")
+                .onChange(of: photoItems) { _, items in
+                    guard !items.isEmpty else { return }
+                    Task {
+                        for item in items {
+                            if let data = try? await item.loadTransferable(type: Data.self),
+                               let img = ImageEncoder.encode(data) { images.append(img) }
+                        }
+                        photoItems = []
+                    }
+                }
                 modelChip
+                thinkingChip
                 if isWorking {
                     Menu {
                         Picker("When to deliver", selection: $delivery) {
@@ -66,6 +91,19 @@ struct Composer: View {
                     }
                 } label: { chip }
             }
+        }
+    }
+
+    @ViewBuilder private var thinkingChip: some View {
+        if let level = thinkingLevel {
+            Menu {
+                Picker("Thinking", selection: Binding(get: { level }, set: { onPickThinking($0) })) {
+                    ForEach(ThinkingLevel.all, id: \.self) { Text($0.capitalized).tag($0) }
+                }
+            } label: {
+                Chip(icon: "brain", text: level == "off" ? "No thinking" : level.capitalized)
+            }
+            .accessibilityLabel("Thinking level")
         }
     }
 

@@ -15,6 +15,7 @@ struct ChatView: View {
     @AppStorage("showTools") private var showTools = true
     @FocusState private var composerFocused: Bool
     @State private var loadTimedOut = false
+    @State private var images: [PromptImage] = []
 
     private var session: SessionInfo? { store.sessions[sessionId] }
     private var transcript: TranscriptReducer { store.transcript(sessionId) }
@@ -82,6 +83,13 @@ struct ChatView: View {
         .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
+                if let query = ComposerQuery.parse(draft) {
+                    ComposerSuggestions(
+                        query: query,
+                        commands: { if case .command(let p) = query { return store.commandSuggestions(sessionId, prefix: p) }; return [] }(),
+                        files: store.fileSuggestions[sessionId]?.files ?? []
+                    ) { draft = ComposerQuery.complete(draft, with: $0) }
+                }
                 if !store.queue(sessionId).isEmpty {
                     QueueLane(queue: store.queue(sessionId),
                               onEdit: { store.editFollowUp(sessionId, index: $0, text: $1) },
@@ -108,9 +116,13 @@ struct ChatView: View {
                          isEnded: session?.status == .ended,
                          model: session?.model,
                          models: store.models,
-                         onPickModel: { store.setModel(sessionId, model: $0) }) {
-                    store.sendPrompt(draft, to: sessionId, delivery: delivery)
+                         onPickModel: { store.setModel(sessionId, model: $0) },
+                         thinkingLevel: session?.thinkingLevel,
+                         onPickThinking: { store.setThinkingLevel(sessionId, level: $0) },
+                         images: $images) {
+                    store.sendPrompt(draft, to: sessionId, delivery: delivery, images: images)
                     draft = ""
+                    images = []
                     followBottom = true
                     composerFocused = false
                 } onStop: {
@@ -179,6 +191,13 @@ struct ChatView: View {
             Text("You can resume it later.")
         }
         .onAppear { store.open(sessionId: sessionId) }
+        .task(id: draft) {
+            // Ask for matching files while an "@" token is being typed (debounced).
+            guard case .file(let q) = ComposerQuery.parse(draft) else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            store.listFiles(sessionId, query: q)
+        }
         .task {
             try? await Task.sleep(for: .seconds(2.5))
             loadTimedOut = true
