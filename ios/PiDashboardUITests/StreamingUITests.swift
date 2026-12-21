@@ -140,6 +140,40 @@ final class StreamingUITests: XCTestCase {
         }
     }
 
+
+    /// "Remove from sidebar" really removes a folder that still has live sessions, and
+    /// Filter ▸ Hidden folders brings it back.
+    func testRemoveFolderFromSidebarAndShowItAgain() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PiDemo", "-PiResetHidden"]
+        app.launch()
+        let header = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'api-server'")).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 10))
+        let actions = app.buttons.matching(identifier: "Folder actions")
+        actions.element(boundBy: actions.count - 1).tap()   // api-server is the last folder
+        app.buttons["Remove from sidebar"].tap()
+        XCTAssertTrue(header.waitForNonExistence(timeout: 3), "folder removed although it has a live session")
+
+        app.buttons["Filter"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hidden folders'")).firstMatch.tap()
+        app.buttons["api-server"].tap()
+        XCTAssertTrue(header.waitForExistence(timeout: 3), "folder shown again")
+    }
+
+
+    /// "New session here" starts a session in that folder and opens it.
+    func testNewSessionHereOpensTheNewSession() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PiDemo", "-PiResetHidden"]
+        app.launch()
+        let actions = app.buttons.matching(identifier: "Folder actions")
+        XCTAssertTrue(actions.firstMatch.waitForExistence(timeout: 10))
+        actions.element(boundBy: actions.count - 1).tap()
+        app.buttons["New session here"].tap()
+        XCTAssertTrue(app.staticTexts["New session"].firstMatch.waitForExistence(timeout: 5), "the new session opened")
+        XCTAssertTrue(app.textViews["composer"].waitForExistence(timeout: 3))
+    }
+
 }
 
 private extension XCUIElement {

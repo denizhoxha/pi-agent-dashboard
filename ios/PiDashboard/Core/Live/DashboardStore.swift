@@ -76,6 +76,7 @@ final class DashboardStore {
 
     init(profile: ServerProfile) {
         self.profile = profile
+        hiddenAt = UserDefaults.standard.dictionary(forKey: "hiddenFolders." + profile.id) as? [String: Double] ?? [:]
     }
 
     func markDemoReplayed(_ ids: [String]) { replayed.formUnion(ids) }
@@ -105,7 +106,10 @@ final class DashboardStore {
         if q.isEmpty {
             for dir in pinnedDirs + workspaces.flatMap(\.folders) where grouped[dir] == nil { grouped[dir] = [] }
         }
-        return grouped.map { cwd, list in
+        return grouped.filter { cwd, list in
+            // Hidden folders stay out unless searched for or holding the open session.
+            !q.isEmpty || list.contains { $0.id == keeping } || !isHidden(cwd, sessions: list)
+        }.map { cwd, list in
             FolderGroup(cwd: cwd, sessions: list.sorted(by: Self.sessionOrder))
         }.sorted { a, b in
             if (a.liveCount > 0) != (b.liveCount > 0) { return a.liveCount > 0 }
@@ -539,6 +543,40 @@ final class DashboardStore {
         send(["type": "unpin_directory", "path": .string(path)])
     }
 
+    // MARK: - Hidden folders (this device)
+
+    /// Where hidden folders are remembered (per paired server). Swappable for tests.
+    var hiddenFolderStore: UserDefaults = .standard {
+        didSet { hiddenAt = hiddenFolderStore.dictionary(forKey: hiddenKey) as? [String: Double] ?? [:] }
+    }
+    private var hiddenKey: String { "hiddenFolders." + profile.id }
+    /// Folder → when it was hidden (ms since 1970).
+    private var hiddenAt: [String: Double] = [:] {
+        didSet { hiddenFolderStore.set(hiddenAt, forKey: hiddenKey) }
+    }
+
+    var hiddenFolders: [String] { hiddenAt.keys.sorted() }
+
+    /// "Remove from sidebar": unpin if pinned, and hide on this device — live sessions would
+    /// otherwise keep the folder listed. A session started later brings it back.
+    func removeFolder(_ path: String) {
+        if pinnedDirs.contains(path) { unpinFolder(path) }
+        var h = hiddenAt
+        h[path] = Date().timeIntervalSince1970 * 1000
+        hiddenAt = h
+    }
+
+    func showFolder(_ path: String) {
+        var h = hiddenAt
+        h[path] = nil
+        hiddenAt = h
+    }
+
+    private func isHidden(_ cwd: String, sessions list: [SessionInfo]) -> Bool {
+        guard let at = hiddenAt[cwd] else { return false }
+        return !list.contains { ($0.startedAt?.timeIntervalSince1970 ?? 0) * 1000 > at }
+    }
+
     func createWorkspace(_ name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...80).contains(trimmed.count) else { return }
@@ -583,8 +621,12 @@ final class DashboardStore {
     /// End a live session cleanly.
     func endSession(_ sessionId: String) { send(["type": "shutdown", "sessionId": .string(sessionId)]) }
 
+    /// The folder a new session is starting in (until it connects or fails).
+    var spawningCwd: String? { pendingSpawn?.cwd }
+
     func spawnSession(cwd: String) {
         let requestId = UUID().uuidString
+        if hiddenAt[cwd] != nil { showFolder(cwd) }
         pendingSpawn = (requestId, cwd)
         send(["type": "spawn_session", "cwd": .string(cwd), "requestId": .string(requestId)])
     }
@@ -749,6 +791,17 @@ final class DashboardStore {
             }
         case "folder_refused":
             toast = Toast(text: "The server doesn't allow that folder.", isError: true)
+        case "spawn_register_timeout":
+            // pi was started but never connected back; the server stopped it.
+            let cwd = frame["cwd"]?.string ?? pendingSpawn?.cwd ?? ""
+            if pendingSpawn?.cwd == cwd || pendingSpawn == nil { pendingSpawn = nil }
+            let secs = Int((frame["timeoutMs"]?.double ?? 30000) / 1000)
+            let lastLine = (frame["stderrTail"]?.string ?? "")
+                .split(separator: "\n").last.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
+            toast = Toast(text: "pi started in \((cwd as NSString).lastPathComponent) but never connected to the dashboard "
+                          + "(\(secs)s), so it was stopped." + (lastLine.isEmpty ? "" : " Last output: \(lastLine)")
+                          + " The folder's pi setup may be slow or waiting for input — see the dashboard on your computer.",
+                          isError: true)
         case "spawn_error":
             pendingSpawn = nil
             toast = Toast(text: frame["message"]?.string ?? frame["error"]?.string ?? "Couldn't start a session.",

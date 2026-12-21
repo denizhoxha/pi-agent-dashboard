@@ -168,4 +168,74 @@ final class DisplayPrefsTests: XCTestCase {
         }
     }
 
+
+    /// "Remove from sidebar": a folder with live sessions can't vanish by unpinning alone (the
+    /// sessions keep it listed) — it is hidden on this device until a new session starts there.
+    func testRemoveFolderHidesItEvenWithLiveSessions() {
+        let (s, sent) = store()
+        let defaults = UserDefaults(suiteName: "hide-test-\(UUID().uuidString)")!
+        s.hiddenFolderStore = defaults
+        s.handle(["type": "sessions_snapshot", "sessions": [
+            ["id": "a", "cwd": "/w/pf-cron-test", "status": "idle", "startedAt": 1_000_000],
+            ["id": "b", "cwd": "/w/simcity", "status": "idle", "startedAt": 1_000_000]]])
+        s.handle(["type": "pinned_dirs_updated", "paths": ["/w/simcity"]])
+
+        s.removeFolder("/w/pf-cron-test")
+        XCTAssertEqual(s.folders(showEnded: false, search: "").map(\.cwd), ["/w/simcity"])
+        XCTAssertFalse(sent().contains { $0["type"]?.string == "unpin_directory" }, "not pinned: nothing to unpin")
+
+        s.removeFolder("/w/simcity")
+        XCTAssertTrue(s.folders(showEnded: false, search: "").isEmpty)
+        XCTAssertEqual(sent().last?["type"]?.string, "unpin_directory")
+        XCTAssertEqual(s.hiddenFolders, ["/w/pf-cron-test", "/w/simcity"])
+
+        // Still found by search, and the open session's folder stays visible.
+        XCTAssertEqual(s.folders(showEnded: false, search: "pf-cron").map(\.cwd), ["/w/pf-cron-test"])
+        XCTAssertEqual(s.folders(showEnded: false, search: "", keeping: "a").map(\.cwd), ["/w/pf-cron-test"])
+
+        // A session started after hiding brings the folder back.
+        s.handle(["type": "session_added", "session": ["id": "c", "cwd": "/w/simcity", "status": "active",
+                                                        "startedAt": .number(Date().timeIntervalSince1970 * 1000 + 5000)]])
+        XCTAssertEqual(s.folders(showEnded: false, search: "").map(\.cwd), ["/w/simcity"])
+
+        s.showFolder("/w/pf-cron-test")
+        XCTAssertEqual(Set(s.folders(showEnded: false, search: "").map(\.cwd)), ["/w/simcity", "/w/pf-cron-test"])
+        // Remembered on this device.
+        let again = DashboardStore(profile: s.profile)
+        again.hiddenFolderStore = defaults
+        XCTAssertEqual(again.hiddenFolders, ["/w/simcity"])
+    }
+
+
+    /// "New session here" must show it is starting, and say so when pi never connects
+    /// (the server's spawn_register_timeout, which used to be dropped silently).
+    func testNewSessionShowsStartingAndReportsRegisterTimeout() {
+        let (s, sent) = store()
+        s.hiddenFolderStore = UserDefaults(suiteName: "spawn-test-\(UUID().uuidString)")!
+        s.handle(["type": "pinned_dirs_updated", "paths": ["/w/new-repo"]])
+        s.removeFolder("/w/new-repo")
+        s.spawnSession(cwd: "/w/new-repo")
+        XCTAssertEqual(sent().last?["type"]?.string, "spawn_session")
+        XCTAssertEqual(s.spawningCwd, "/w/new-repo")
+        XCTAssertFalse(s.hiddenFolders.contains("/w/new-repo"), "starting a session shows the folder again")
+        s.handle(["type": "spawn_result", "cwd": "/w/new-repo", "success": true])
+        XCTAssertEqual(s.spawningCwd, "/w/new-repo", "still waiting for pi to connect")
+
+        s.handle(["type": "spawn_register_timeout", "cwd": "/w/new-repo", "timeoutMs": 30000,
+                  "stderrTail": "worktreeInit: running pnpm install…\n"])
+        XCTAssertNil(s.spawningCwd)
+        let text = s.toast?.text ?? ""
+        XCTAssertTrue(text.contains("new-repo") && text.contains("never connected") && text.contains("30s"), text)
+        XCTAssertTrue(text.contains("pnpm install"), "shows the last line of pi's output")
+        XCTAssertEqual(s.toast?.isError, true)
+
+        // A session that does arrive clears the starting state.
+        s.spawnSession(cwd: "/w/new-repo")
+        let rid = sent().last?["requestId"] ?? .null
+        s.handle(["type": "session_added", "spawnRequestId": rid,
+                  "session": ["id": "n1", "cwd": "/w/new-repo", "status": "active"]])
+        XCTAssertNil(s.spawningCwd)
+        XCTAssertEqual(s.spawnedSessionId, "n1")
+    }
+
 }
