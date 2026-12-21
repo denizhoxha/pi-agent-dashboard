@@ -27,6 +27,30 @@ struct SessionListView: View {
                             SessionRow(session: s, pendingPrompts: store.pendingPrompts(s.id).count,
                                        selected: selection == s.id)
                                 .tag(s.id)
+                                .swipeActions(edge: .trailing) {
+                                    if s.status == .ended {
+                                        Button("Archive", systemImage: "archivebox") { store.archive(s.id) }
+                                            .tint(.gray)
+                                        Button("Resume", systemImage: "play") { store.resume(s.id) }
+                                            .tint(Theme.ok)
+                                    }
+                                }
+                                .contextMenu {
+                                    if s.status == .ended {
+                                        Button("Resume", systemImage: "play") { store.resume(s.id) }
+                                        Button("Fork into new session", systemImage: "arrow.triangle.branch") {
+                                            store.resume(s.id, fork: true)
+                                        }
+                                        Button("Archive", systemImage: "archivebox") { store.archive(s.id) }
+                                    } else {
+                                        Button("Fork into new session", systemImage: "arrow.triangle.branch") {
+                                            store.resume(s.id, fork: true)
+                                        }
+                                        Button("End session", systemImage: "stop.circle", role: .destructive) {
+                                            store.endSession(s.id)
+                                        }
+                                    }
+                                }
                         }
                         .plainRow()
                     }

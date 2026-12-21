@@ -33,6 +33,7 @@ final class DashboardStore {
     /// Set when a session this device asked for shows up, so the UI can open it.
     private(set) var spawnedSessionId: String?
     private var pendingSpawn: (requestId: String, cwd: String)?
+    private var pendingResume: String?
 
     private var live: LiveConnection?
     private var subscribed: Set<String> = []
@@ -154,8 +155,8 @@ final class DashboardStore {
             lastError = nil
             // Re-subscribe with lastSeq so the server only replays what we missed.
             for id in subscribed { sendSubscribe(id) }
-            if let v = viewing { live?.send(["type": "session_view", "sessionId": .string(v)]) }
-            live?.send(["type": "request_models"])
+            if let v = viewing { send(["type": "session_view", "sessionId": .string(v)]) }
+            send(["type": "request_models"])
         case .failed(let msg):
             lastError = msg
             scheduleRetry()
@@ -187,20 +188,20 @@ final class DashboardStore {
             sendSubscribe(sessionId)
         }
         viewing = sessionId
-        live?.send(["type": "session_view", "sessionId": .string(sessionId)])
+        send(["type": "session_view", "sessionId": .string(sessionId)])
     }
 
     func close(sessionId: String) {
         if viewing == sessionId {
             viewing = nil
-            live?.send(["type": "session_unview", "sessionId": .string(sessionId)])
+            send(["type": "session_unview", "sessionId": .string(sessionId)])
         }
     }
 
     private func sendSubscribe(_ id: String) {
         var msg: [String: JSONValue] = ["type": "subscribe", "sessionId": .string(id)]
         if let seq = transcripts[id]?.lastSeq, seq > 0 { msg["lastSeq"] = .number(Double(seq)) }
-        live?.send(.object(msg))
+        send(.object(msg))
     }
 
     // MARK: - Actions
@@ -210,12 +211,12 @@ final class DashboardStore {
     func sendPrompt(_ text: String, to sessionId: String, delivery: Delivery = .followUp) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        live?.send(["type": "send_prompt", "sessionId": .string(sessionId), "text": .string(trimmed),
+        send(["type": "send_prompt", "sessionId": .string(sessionId), "text": .string(trimmed),
                     "delivery": .string(delivery.rawValue)])
     }
 
     func abort(_ sessionId: String) {
-        live?.send(["type": "abort", "sessionId": .string(sessionId)])
+        send(["type": "abort", "sessionId": .string(sessionId)])
     }
 
     func answer(_ prompt: PendingPrompt, answer: String?, cancelled: Bool = false) {
@@ -224,27 +225,64 @@ final class DashboardStore {
             "promptId": .string(prompt.promptId), "source": "dashboard-default",
         ]
         if cancelled { msg["cancelled"] = true } else if let answer { msg["answer"] = .string(answer) }
-        live?.send(.object(msg))
+        send(.object(msg))
         prompts[prompt.sessionId]?.removeAll { $0.promptId == prompt.promptId }
     }
 
     func rename(_ sessionId: String, to name: String) {
-        live?.send(["type": "rename_session", "sessionId": .string(sessionId), "name": .string(name)])
+        send(["type": "rename_session", "sessionId": .string(sessionId), "name": .string(name)])
     }
 
     func setModel(_ sessionId: String, model: String) {
         let parts = model.split(separator: "/", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return }
-        live?.send(["type": "set_model", "sessionId": .string(sessionId),
+        send(["type": "set_model", "sessionId": .string(sessionId),
                     "provider": .string(parts[0]), "modelId": .string(parts[1])])
     }
 
     func consumeSpawnedSession() { spawnedSessionId = nil }
 
+    /// Every outgoing command goes through here (tests observe `outbox`).
+    var outbox: ((JSONValue) -> Void)?
+    private func send(_ message: JSONValue) {
+        outbox?(message)
+        live?.send(message)
+    }
+
+    // MARK: - Session lifecycle
+
+    /// Brief result of an action the server confirmed or refused.
+    struct Toast: Equatable, Identifiable {
+        let id = UUID()
+        var text: String
+        var isError: Bool
+        static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
+    }
+    private(set) var toast: Toast?
+    func dismissToast() { toast = nil }
+
+    /// Continue an ended session, or fork it into a new one. The session that
+    /// results is opened via `spawnedSessionId`.
+    func resume(_ sessionId: String, fork: Bool = false) {
+        let requestId = UUID().uuidString
+        pendingResume = requestId
+        send(["type": "resume_session", "sessionId": .string(sessionId),
+              "mode": .string(fork ? "fork" : "continue"), "requestId": .string(requestId)])
+    }
+
+    func archive(_ sessionId: String) { send(["type": "archive_session", "sessionId": .string(sessionId)]) }
+    func retry(_ sessionId: String) { send(["type": "retry_session", "sessionId": .string(sessionId)]) }
+    /// Let the current turn finish, then stop instead of starting queued work.
+    func stopAfterTurn(_ sessionId: String) { send(["type": "stop_after_turn", "sessionId": .string(sessionId)]) }
+    /// Kill the agent process. For a turn that ignores a normal stop.
+    func forceKill(_ sessionId: String) { send(["type": "force_kill", "sessionId": .string(sessionId)]) }
+    /// End a live session cleanly.
+    func endSession(_ sessionId: String) { send(["type": "shutdown", "sessionId": .string(sessionId)]) }
+
     func spawnSession(cwd: String) {
         let requestId = UUID().uuidString
         pendingSpawn = (requestId, cwd)
-        live?.send(["type": "spawn_session", "cwd": .string(cwd), "requestId": .string(requestId)])
+        send(["type": "spawn_session", "cwd": .string(cwd), "requestId": .string(requestId)])
     }
 
     func refreshSessionsFromREST() async {
@@ -275,7 +313,11 @@ final class DashboardStore {
                 let isNew = sessions[s.id] == nil
                 upsertSession(s)
                 // The server echoes our spawn `requestId`; older servers only give the folder.
-                if let pending = pendingSpawn {
+                if let echoed = frame["spawnRequestId"]?.string, echoed == pendingResume {
+                    // The session a resume / fork of ours produced (same id when continued).
+                    pendingResume = nil
+                    spawnedSessionId = s.id
+                } else if let pending = pendingSpawn {
                     let echoed = frame["spawnRequestId"]?.string
                     if echoed == pending.requestId || (echoed == nil && isNew && s.cwd == pending.cwd) {
                         pendingSpawn = nil
@@ -323,6 +365,38 @@ final class DashboardStore {
         case "prompt_dismiss", "prompt_cancel":
             if let sid = frame["sessionId"]?.string, let pid = frame["promptId"]?.string {
                 prompts[sid]?.removeAll { $0.promptId == pid }
+            }
+        case "resume_result":
+            let ours = frame["requestId"]?.string == pendingResume && pendingResume != nil
+            if frame["success"]?.bool == true {
+                // The resulting session is announced by `session_added` (echoing our request id);
+                // only an explicit `newSessionId` is opened straight away.
+                if ours, let id = frame["newSessionId"]?.string {
+                    pendingResume = nil
+                    spawnedSessionId = id
+                }
+                // e.g. FORK_DEGRADED_TO_NEW: it worked, but not quite as asked.
+                if ours, frame["code"]?.string != nil, let note = frame["message"]?.string {
+                    toast = Toast(text: note, isError: false)
+                }
+            } else {
+                if ours { pendingResume = nil }
+                toast = Toast(text: frame["message"]?.string ?? "Couldn't resume the session.", isError: true)
+            }
+        case "force_kill_result":
+            let ok = frame["success"]?.bool == true
+            toast = Toast(text: frame["message"]?.string ?? (ok ? "Agent stopped." : "Couldn't stop the agent."),
+                          isError: !ok)
+        case "retry_session_error", "archive_session_error":
+            toast = Toast(text: frame["error"]?.string ?? "That didn't work.", isError: true)
+        case "spawn_error":
+            pendingSpawn = nil
+            toast = Toast(text: frame["message"]?.string ?? frame["error"]?.string ?? "Couldn't start a session.",
+                          isError: true)
+        case "spawn_result":
+            if frame["success"]?.bool == false {
+                pendingSpawn = nil
+                toast = Toast(text: frame["message"]?.string ?? "Couldn't start a session.", isError: true)
             }
         case "models_list":
             models = (frame["models"]?.array ?? []).compactMap { m in
