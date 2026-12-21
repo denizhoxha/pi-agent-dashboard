@@ -31,7 +31,6 @@ struct SessionListView: View {
                                        selected: selection == s.id,
                                        showContext: store.displayPrefs(s.id).bool("contextUsageBar"))
                                 .tag(s.id)
-                                .focusEffectDisabled()   // no black keyboard-focus frame on iPad
                                 .swipeActions(edge: .trailing) {
                                     if s.status == .ended {
                                         Button("Archive", systemImage: "archivebox") { store.archive(s.id) }
