@@ -8,7 +8,7 @@ set -euo pipefail
 if [ -z "${PI_OPS_STABLE:-}" ]; then
   _src="$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)"
   _bin="${TMPDIR:-/tmp}/pi-mobile-ops/bin"
-  rm -rf "$_bin"; mkdir -p "$_bin"; cp "$_src"/*.sh "$_src"/*.txt "$_bin"/
+  rm -rf "$_bin"; mkdir -p "$_bin"; cp "$_src"/*.sh "$_src"/*.txt "$_src"/*.mjs "$_bin"/
   PI_OPS_STABLE=1 exec bash "$_bin/$(basename "${BASH_SOURCE[1]}")" "$@"
 fi
 BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,10 +27,16 @@ REPO="$(git rev-parse --show-toplevel)"
 OPS="$REPO/ios/ops"
 OUT="$OPS/out"
 STATE="$OUT/state.env"
+export PI_STORE="$REPO/ios/AppStore"
 REPORT="$OUT/report.md"
 ASSESSMENT="$OUT/assessment.md"
 WORK="${TMPDIR:-/tmp}/pi-mobile-ops"
 mkdir -p "$OUT" "$WORK"
+
+# App Store Connect API credentials + review contact — kept outside the repo.
+ASC_ENV="${PI_ASC_ENV:-$HOME/.appstoreconnect/pigo.env}"
+if [ -f "$ASC_ENV" ]; then set -a; . "$ASC_ENV"; set +a; fi
+RELEASE_ENV="$OUT/release.env"   # written by 05-release.sh, read by 06/07
 
 say()  { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; echo "RESULT: ERROR"; exit 1; }
@@ -60,6 +66,24 @@ load_state() {
   [ -f "$STATE" ] || die "no $STATE — run 01-sync.sh first"
   # shellcheck disable=SC1090
   . "$STATE"
+}
+
+need_asc() {
+  command -v node >/dev/null || die "missing tool: node"
+  [ -f "$ASC_ENV" ] || die "no $ASC_ENV — create the App Store Connect API key (ios/ops/README.md, one-time setup)"
+}
+
+# Version + build to ship: --version/--build args, else the last 05-release.sh run.
+load_release() {
+  RV=""; RB=""
+  while [ $# -gt 0 ]; do
+    case "$1" in --version) RV="$2"; shift 2 ;; --build) RB="$2"; shift 2 ;; *) shift ;; esac
+  done
+  if [ -z "$RV" ] && [ -f "$RELEASE_ENV" ]; then
+    # shellcheck disable=SC1090
+    . "$RELEASE_ENV"; RV="$RELEASE_VERSION"; RB="$RELEASE_BUILD"
+  fi
+  [ -n "$RV" ] && [ -n "$RB" ] || die "no release recorded — run 05-release.sh first or pass --version X --build N"
 }
 
 # Simulator used for tests. Override with PI_SIM="iPhone 17 Pro".

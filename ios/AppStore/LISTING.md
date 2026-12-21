@@ -21,7 +21,7 @@ Everything App Store Connect asks for, ready to paste. Character limits are Appl
 
 | Field | URL |
 |---|---|
-| Privacy policy | https://github.com/denizhoxha/pi-agent-dashboard/blob/feat/ios-app/ios/AppStore/PRIVACY.md |
+| Privacy policy | https://github.com/denizhoxha/pi-agent-dashboard/blob/main/ios/AppStore/PRIVACY.md |
 | Support | https://github.com/denizhoxha/pi-agent-dashboard/issues |
 | Marketing (optional) | https://pi-dashboard.dev |
 

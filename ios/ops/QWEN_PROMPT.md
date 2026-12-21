@@ -27,7 +27,7 @@ It can take up to 10 minutes because it runs the app's test suite. Wait for it t
 | RESULT | Your action |
 |---|---|
 | `NOTHING_TO_DO` | Report "Nothing new upstream today." Stop. |
-| `RELEASED mobile-vX.Y.Z` | Report the tag, the release URL (`https://github.com/denizhoxha/pi-agent-dashboard/releases/tag/<tag>`), the number of upstream commits and the verdict (GREEN). Stop. |
+| `RELEASED mobile-vX.Y.Z <link>` | Report the tag, the release URL (`https://github.com/denizhoxha/pi-agent-dashboard/releases/tag/<tag>`), the TestFlight tester link `<link>`, the beta review state (`BETA_REVIEW=` in `ios/ops/out/links.env`), the number of upstream commits and the verdict. Stop. **Never** run `07-production.sh` as part of the daily run. |
 | `NEEDS_ASSESSMENT` | Do **Step 3**. |
 | `BLOCKED <url>` | Report the URL and copy the "Blocking (RED)" section of `ios/ops/out/report.md`, or your BREAKING findings. Say "The owner must fix the app before syncing." Stop. |
 | `ERROR` | Report the `ERROR:` line and the last 20 lines of output. Match it to the troubleshooting table in `ios/ops/README.md` and quote the fix it gives, but **do not run that fix**. Stop. |
@@ -73,6 +73,13 @@ ios/ops/daily.sh --resume
 ```
 Act on its `RESULT:` line with the Step 2 table again. Never run `--resume` a second time on the same day; if it fails, report.
 
+## Production (only when the owner asks in so many words, e.g. "ship 1.0.3 to the App Store")
+
+1. Run `node ios/ops/asc.mjs status` and report it. The build the owner named must be `VALID`.
+2. Run `ios/ops/07-production.sh --submit --version <X.Y.Z> --build <N>`.
+3. `RESULT: SUBMITTED`: report `APP_STORE_LINK`, and that the app goes live automatically once Apple approves it (usually 1–2 days).
+4. `RESULT: ERROR`: report the `ERROR:` line word for word. Never retry with different options.
+
 ## Report format (your final message)
 
 ```
@@ -80,5 +87,6 @@ PiGo daily run — <date>
 Verdict: GREEN | YELLOW→SAFE | YELLOW→BREAKING | RED | none
 Upstream: <N> new commits up to <short sha>
 Outcome: released <tag> <url> | blocked <pr url> | nothing to do | error
+Testers: <TestFlight public link> (beta review: <state>)
 Notes: <one to three lines: breaking findings or the error, else "—">
 ```
