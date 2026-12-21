@@ -19,7 +19,8 @@ targets:
       path: PiDashboard/Resources/Info.plist
       properties:
         CFBundleDisplayName: Pi Dashboard
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         NSCameraUsageDescription: Scan the pairing QR code shown by your pi-dashboard server.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

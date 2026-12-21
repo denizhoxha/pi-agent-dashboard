@@ -15,6 +15,11 @@ struct ServerProfile: Codable, Identifiable, Hashable, Sendable {
         if let last = lastURL, let i = list.firstIndex(of: last) { list.remove(at: i); list.insert(last, at: 0) }
         return list.compactMap(URL.init(string:)).filter { $0.scheme == "https" }
     }
+
+    /// What to call this server in the UI: its host (`label` is this device's own name).
+    var displayName: String {
+        (lastURL ?? urls.first).flatMap { URL(string: $0)?.host } ?? label
+    }
 }
 
 /// Keychain-backed list of paired servers plus their bearer/device keys.

@@ -12,51 +12,70 @@ struct ChatView: View {
     @AppStorage("showThinking") private var showThinking = true
     @AppStorage("showTools") private var showTools = true
     @FocusState private var composerFocused: Bool
+    @State private var loadTimedOut = false
 
     private var session: SessionInfo? { store.sessions[sessionId] }
     private var transcript: TranscriptReducer { store.transcript(sessionId) }
+    private var isWorking: Bool { session?.status == .streaming }
 
     var body: some View {
-        let items = transcript.items.filter { item in
-            if case .tool = item { return showTools }
-            return true
-        }
+        let rows = ChatRow.build(from: transcript.items, showThinking: showThinking, showTools: showTools)
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    if items.isEmpty {
-                        ProgressView("Loading conversation…")
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 60)
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    if transcript.items.isEmpty {
+                        if store.replayed.contains(sessionId) || loadTimedOut {
+                            EmptyConversation(folder: session?.folderName ?? "")
+                        } else {
+                            ProgressView("Loading conversation…")
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 80)
+                        }
                     }
-                    ForEach(items) { item in
-                        ChatItemView(item: item, showThinking: showThinking)
-                            .id(item.id)
+                    ForEach(rows) { row in
+                        ChatRowView(row: row, showThinking: showThinking,
+                                    live: isWorking && row.id == rows.last?.id)
+                            .id(row.id)
+                    }
+                    if isWorking {
+                        WorkingIndicator(label: workingLabel)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                         .onAppear { followBottom = true }
                         .onDisappear { followBottom = false }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
             .onChange(of: transcript.items.last) { _, _ in
                 if followBottom { proxy.scrollTo("bottom", anchor: .bottom) }
             }
-            .overlay(alignment: .bottomTrailing) {
-                if !followBottom {
+            .overlay(alignment: .bottom) {
+                if !followBottom, !transcript.items.isEmpty {
                     Button {
                         withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
                     } label: {
-                        Image(systemName: "arrow.down.circle.fill").font(.title)
-                            .symbolRenderingMode(.hierarchical)
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.ink)
+                            .frame(width: 36, height: 36)
+                            .background(Theme.surface, in: Circle())
+                            .overlay(Circle().strokeBorder(Theme.stroke))
+                            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
                     }
-                    .padding()
+                    .padding(.bottom, 10)
+                    .transition(.scale.combined(with: .opacity))
+                    .accessibilityLabel("Scroll to latest")
                 }
             }
+            .animation(.snappy(duration: 0.2), value: followBottom)
         }
+        .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 ForEach(store.pendingPrompts(sessionId)) { prompt in
@@ -67,49 +86,57 @@ struct ChatView: View {
                     }
                 }
                 Composer(text: $draft, delivery: $delivery, focused: $composerFocused,
-                         isWorking: session?.status == .streaming,
-                         isEnded: session?.status == .ended) {
+                         isWorking: isWorking,
+                         isEnded: session?.status == .ended,
+                         model: session?.model,
+                         models: store.models,
+                         onPickModel: { store.setModel(sessionId, model: $0) }) {
                     store.sendPrompt(draft, to: sessionId, delivery: delivery)
                     draft = ""
                     followBottom = true
+                    composerFocused = false
                 } onStop: {
                     confirmAbort = true
                 }
             }
-            .background(.bar)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+            .background(
+                LinearGradient(colors: [Theme.background.opacity(0), Theme.background],
+                               startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.3))
+                    .ignoresSafeArea()
+            )
         }
         .navigationTitle(session?.displayTitle ?? "Session")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text(session?.displayTitle ?? "Session").font(.subheadline.bold()).lineLimit(1)
-                    Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                VStack(spacing: 1) {
+                    Text(session?.displayTitle ?? "Session").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    HStack(spacing: 5) {
+                        Circle().fill(statusColor).frame(width: 6, height: 6)
+                        Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Toggle("Show thinking", isOn: $showThinking)
-                    Toggle("Show tool calls", isOn: $showTools)
+                    Toggle("Show thinking", systemImage: "sparkle", isOn: $showThinking)
+                    Toggle("Show tool calls", systemImage: "square.stack.3d.up", isOn: $showTools)
                     Button("Rename…", systemImage: "pencil") {
                         newName = session?.name ?? ""
                         renaming = true
                     }
-                    if !store.models.isEmpty {
-                        Menu("Model") {
-                            ForEach(store.models, id: \.self) { m in
-                                Button(m) { store.setModel(sessionId, model: m) }
-                            }
-                        }
-                    }
                     if let s = session {
                         Section(s.cwd) {
+                            if let b = s.gitBranch { Label(b, systemImage: "arrow.triangle.branch") }
                             Text("Tokens: \(Int(s.tokensIn)) in · \(Int(s.tokensOut)) out")
+                            if s.cost > 0 { Text(String(format: "Cost: $%.2f", s.cost)) }
                             if let pi = s.piVersion { Text("pi \(pi)") }
                         }
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: "ellipsis")
                 }
             }
         }
@@ -122,16 +149,58 @@ struct ChatView: View {
             Button("Stop now", role: .destructive) { store.abort(sessionId) }
         }
         .onAppear { store.open(sessionId: sessionId) }
+        .task {
+            try? await Task.sleep(for: .seconds(2.5))
+            loadTimedOut = true
+        }
         .onDisappear { store.close(sessionId: sessionId) }
+    }
+
+    private var workingLabel: String {
+        guard let s = session else { return "Working…" }
+        if s.compacting { return "Compacting context…" }
+        if let t = s.currentTool, !t.isEmpty { return "Running \(t)…" }
+        return "Thinking…"
+    }
+
+    private var statusColor: Color {
+        guard let s = session else { return .secondary }
+        if s.needsInput { return Theme.needsYou }
+        switch s.status {
+        case .streaming: return Theme.working
+        case .active, .idle: return Theme.ok
+        case .ended: return .secondary
+        }
     }
 
     private var subtitle: String {
         guard let s = session else { return "" }
         var parts: [String] = []
         parts.append(s.status == .streaming ? (s.currentTool.map { "Running \($0)" } ?? "Thinking") : s.status.label)
-        if let m = s.model { parts.append(SessionRow.shortModel(m)) }
-        if s.cost > 0 { parts.append(String(format: "$%.2f", s.cost)) }
-        if let f = s.contextFraction { parts.append("\(Int(f * 100))% ctx") }
+        if let f = s.contextFraction { parts.append("\(Int(f * 100))% context") }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Shown for a session that has no messages yet.
+private struct EmptyConversation: View {
+    let folder: String
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text("π")
+                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.background)
+                .frame(width: 48, height: 48)
+                .background(Theme.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .accessibilityHidden(true)
+            Text("New session").font(.title3.weight(.semibold))
+            Text(folder.isEmpty ? "Tell the agent what to do." : "Tell the agent what to do in \(folder).")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 120)
     }
 }

@@ -1,23 +1,95 @@
 import SwiftUI
 
-struct ChatItemView: View {
-    let item: ChatItem
+/// What the transcript actually draws. Each agent turn is split into the
+/// work it did (thinking, interim notes, tool calls — folded into one
+/// `activity` row) and its final answer, which is shown in full.
+enum ChatRow: Identifiable, Hashable {
+    case item(ChatItem)
+    case activity(id: String, steps: [ChatItem])
+
+    var id: String {
+        switch self {
+        case .item(let i): i.id
+        case .activity(let id, _): id
+        }
+    }
+
+    static func build(from items: [ChatItem], showThinking: Bool, showTools: Bool) -> [ChatRow] {
+        var rows: [ChatRow] = []
+        var turn: [ChatItem] = []
+
+        func hasContent(_ m: AssistantMessage) -> Bool { !m.text.isEmpty || m.errorMessage != nil }
+        func flushTurn() {
+            defer { turn = [] }
+            // The final answer is the last assistant text with no tool call after it.
+            var finalIndex: Int?
+            for (i, item) in turn.enumerated().reversed() {
+                if case .tool = item { break }
+                if case .assistant(let m) = item, hasContent(m) { finalIndex = i; break }
+            }
+            // Steps: tool calls and interim notes. Reasoning-only messages are left out.
+            let steps = turn[..<(finalIndex ?? turn.count)].filter { step in
+                switch step {
+                case .tool: showTools
+                case .assistant(let m): hasContent(m)
+                default: false
+                }
+            }
+            if let first = steps.first {
+                rows.append(.activity(id: "activity-" + first.id, steps: Array(steps)))
+            }
+            if let finalIndex {
+                rows.append(contentsOf: turn[finalIndex...].filter { item in
+                    guard case .assistant(let m) = item else { return false }
+                    return hasContent(m) || (showThinking && !m.thinking.isEmpty)
+                }.map { .item($0) })
+            } else if showThinking, case .assistant(let m)? = turn.last, m.streaming, !m.thinking.isEmpty {
+                rows.append(.item(.assistant(m)))   // reasoning as it streams
+            }
+        }
+        for item in items {
+            switch item {
+            case .user, .notice:
+                flushTurn()
+                rows.append(.item(item))
+            default:
+                turn.append(item)
+            }
+        }
+        flushTurn()
+        return rows
+    }
+}
+
+struct ChatRowView: View {
+    let row: ChatRow
     let showThinking: Bool
+    var live = false
 
     var body: some View {
-        switch item {
-        case .user(let m): UserBubble(message: m)
-        case .assistant(let m): AssistantBlock(message: m, showThinking: showThinking)
-        case .tool(let t): ToolRow(tool: t)
-        case .notice(let n):
-            Label(n.text, systemImage: n.kind == .error ? "exclamationmark.octagon.fill" : "info.circle")
-                .font(.footnote)
-                .foregroundStyle(n.kind == .error ? .red : .secondary)
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background((n.kind == .error ? Color.red : Color.secondary).opacity(0.1),
-                            in: RoundedRectangle(cornerRadius: 8))
+        switch row {
+        case .activity(_, let steps): ActivityGroupView(steps: steps, live: live, showThinking: showThinking)
+        case .item(.user(let m)): UserBubble(message: m)
+        case .item(.assistant(let m)): AssistantBlock(message: m, showThinking: showThinking)
+        case .item(.tool(let t)): ActivityGroupView(steps: [.tool(t)], live: live, showThinking: showThinking)
+        case .item(.notice(let n)): NoticeRow(notice: n)
         }
+    }
+}
+
+struct NoticeRow: View {
+    let notice: Notice
+
+    var body: some View {
+        let isError = notice.kind == .error
+        Label(notice.text, systemImage: isError ? "exclamationmark.octagon.fill" : "info.circle")
+            .font(.footnote)
+            .foregroundStyle(isError ? Theme.danger : .secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card(radius: 12, fill: isError ? Theme.danger.opacity(0.08) : Theme.sunken,
+                  stroke: isError ? Theme.danger.opacity(0.25) : .clear)
     }
 }
 
@@ -26,177 +98,273 @@ struct UserBubble: View {
 
     var body: some View {
         HStack {
-            Spacer(minLength: 40)
-            VStack(alignment: .trailing, spacing: 4) {
+            Spacer(minLength: 48)
+            VStack(alignment: .leading, spacing: 6) {
                 Text(message.text)
+                    .lineSpacing(3)
                     .textSelection(.enabled)
                 if message.imageCount > 0 {
                     Label("\(message.imageCount) image\(message.imageCount == 1 ? "" : "s")", systemImage: "photo")
                         .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
-            .padding(10)
-            .foregroundStyle(.white)
-            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 15)
+            .padding(.vertical, 10)
+            .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
+        .padding(.top, 6)
     }
 }
 
 struct AssistantBlock: View {
     let message: AssistantMessage
     let showThinking: Bool
-    @State private var thinkingExpanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
             if showThinking && !message.thinking.isEmpty {
-                DisclosureGroup(isExpanded: $thinkingExpanded) {
-                    Text(message.thinking)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } label: {
-                    Label(message.streaming && message.text.isEmpty ? "Thinking…" : "Reasoning",
-                          systemImage: "brain")
-                        .font(.caption)
-                        .foregroundStyle(.purple)
-                }
-                .onAppear { thinkingExpanded = message.streaming && message.text.isEmpty }
+                ThinkingView(message: message)
             }
             if !message.text.isEmpty {
                 MarkdownText(text: message.text)
-            } else if message.streaming && message.thinking.isEmpty {
-                TypingIndicator()
             }
             if let err = message.errorMessage {
-                Label(err, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote).foregroundStyle(.red)
+                NoticeRow(notice: Notice(id: message.id + "-err", kind: .error, text: err))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// Lightweight markdown: inline styling via AttributedString, fenced code
-/// blocks rendered as scrollable monospaced boxes.
-struct MarkdownText: View {
-    let text: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(Self.blocks(text).enumerated()), id: \.offset) { _, block in
-                switch block {
-                case .prose(let s):
-                    Text(Self.attributed(s)).textSelection(.enabled)
-                case .code(let lang, let code):
-                    VStack(alignment: .leading, spacing: 2) {
-                        if !lang.isEmpty { Text(lang).font(.caption2).foregroundStyle(.secondary) }
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            Text(code).font(.footnote.monospaced()).textSelection(.enabled)
-                        }
-                    }
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                }
-            }
-        }
-    }
-
-    enum Block { case prose(String), code(String, String) }
-
-    static func blocks(_ text: String) -> [Block] {
-        var out: [Block] = []
-        var prose: [Substring] = []
-        var code: [Substring] = []
-        var lang = ""
-        var inCode = false
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                if inCode {
-                    out.append(.code(lang, code.joined(separator: "\n")))
-                    code = []
-                } else {
-                    if !prose.isEmpty { out.append(.prose(prose.joined(separator: "\n"))); prose = [] }
-                    lang = line.trimmingCharacters(in: .whitespaces).dropFirst(3).trimmingCharacters(in: .whitespaces)
-                }
-                inCode.toggle()
-            } else if inCode {
-                code.append(line)
-            } else {
-                prose.append(line)
-            }
-        }
-        if inCode { out.append(.code(lang, code.joined(separator: "\n"))) }
-        if !prose.isEmpty { out.append(.prose(prose.joined(separator: "\n"))) }
-        return out
-    }
-
-    static func attributed(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(s)
-    }
-}
-
-struct ToolRow: View {
-    let tool: ToolCall
+/// Collapsed "Thought" line; opens to the model's reasoning.
+struct ThinkingView: View {
+    let message: AssistantMessage
     @State private var expanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button { withAnimation(.snappy) { expanded.toggle() } } label: {
-                HStack(spacing: 8) {
-                    icon
-                    Text(tool.name).font(.caption.bold())
-                    Text(tool.summary).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
-                    Spacer(minLength: 4)
-                    if tool.running, let start = tool.startedAt {
-                        Text(start, style: .timer).font(.caption2.monospacedDigit()).foregroundStyle(.orange)
-                    } else if let ms = tool.durationMs {
-                        Text(Self.duration(ms)).font(.caption2).foregroundStyle(.secondary)
-                    }
-                    Image(systemName: "chevron.right").font(.caption2)
+        let live = message.streaming && message.text.isEmpty
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.snappy(duration: 0.25)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkle").font(.caption)
+                    Text(live ? "Thinking…" : "Thought").font(.subheadline)
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
                         .rotationEffect(.degrees(expanded ? 90 : 0))
-                        .foregroundStyle(.tertiary)
+                }
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if expanded || live {
+                HStack(alignment: .top, spacing: 12) {
+                    Capsule().fill(Theme.stroke).frame(width: 3)
+                    Text(live ? String(message.thinking.suffix(600)) : message.thinking)
+                        .font(.footnote)
+                        .lineSpacing(3)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+// MARK: - Tools
+
+/// The work behind one agent turn. A handful of tool calls is listed
+/// inline; anything longer collapses behind a "Worked for …" header (the
+/// latest steps stay visible while the agent is still going).
+struct ActivityGroupView: View {
+    let steps: [ChatItem]
+    let live: Bool
+    let showThinking: Bool
+    @State private var expanded = false
+    @State private var detailId: String?
+
+    private var tools: [ToolCall] {
+        steps.compactMap { step -> ToolCall? in
+            if case .tool(let t) = step { return t }
+            return nil
+        }
+    }
+    private var collapsible: Bool { steps.count > 3 || tools.count != steps.count }
+    private var visible: [ChatItem] {
+        if !collapsible || expanded { return steps }
+        return live ? Array(steps.suffix(3)) : []
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if collapsible {
+                Button {
+                    withAnimation(.snappy(duration: 0.25)) { expanded.toggle() }
+                } label: { header }
+                .buttonStyle(.plain)
+            }
+            ForEach(Array(visible.enumerated()), id: \.element.id) { index, step in
+                if index > 0 || collapsible { Rectangle().fill(Theme.stroke).frame(height: 1) }
+                stepView(step)
+            }
+        }
+        .card(radius: 14)
+        .sheet(isPresented: Binding(get: { detailId != nil }, set: { if !$0 { detailId = nil } })) {
+            if let tool = tools.first(where: { $0.id == detailId }) {
+                ToolDetailView(tool: tool)
+            }
+        }
+    }
+
+    @ViewBuilder private func stepView(_ step: ChatItem) -> some View {
+        switch step {
+        case .tool(let call):
+            Button { detailId = call.id } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    ToolLine(tool: call)
+                    if call.running, !call.output.isEmpty {
+                        Text(ToolLine.outputTail(call.output))
+                            .font(.system(size: 12, design: .monospaced))
+                            .lineSpacing(2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(Theme.sunken, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 11)
+                    }
                 }
             }
             .buttonStyle(.plain)
-            if expanded {
-                if let args = tool.args, tool.summary != args.compactText {
-                    Text(args.compactText).font(.caption2.monospaced()).foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-                if !tool.output.isEmpty {
-                    ScrollView([.horizontal, .vertical]) {
-                        Text(tool.output.count > 20_000 ? String(tool.output.suffix(20_000)) : tool.output)
-                            .font(.caption2.monospaced())
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 260)
+        case .assistant(let m):
+            VStack(alignment: .leading, spacing: 8) {
+                if !m.text.isEmpty { MarkdownText(text: m.text).font(.subheadline) }
+                if let err = m.errorMessage {
+                    Label(err, systemImage: "exclamationmark.circle.fill")
+                        .font(.footnote).foregroundStyle(Theme.danger)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
+        default:
+            EmptyView()
         }
-        .padding(8)
-        .background((tool.isError ? Color.red : Color.secondary).opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var header: some View {
+        let failed = tools.filter(\.isError).count
+        let total = tools.compactMap(\.durationMs).reduce(0, +)
+        return HStack(spacing: 10) {
+            Group {
+                if live {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 20)
+            Text(live ? "Working" : total >= 1000 ? "Worked for \(ToolLine.duration(total))" : "Worked")
+                .font(.subheadline.weight(.medium))
+            if !tools.isEmpty {
+                Text("\(tools.count) step\(tools.count == 1 ? "" : "s")")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            if failed > 0 {
+                Text("\(failed) failed").font(.footnote).foregroundStyle(Theme.danger)
+            }
+            Spacer(minLength: 6)
+            Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                .rotationEffect(.degrees(expanded ? 90 : 0))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
+        .contentShape(Rectangle())
+    }
+}
+
+struct ToolLine: View {
+    let tool: ToolCall
+
+    var body: some View {
+        HStack(spacing: 10) {
+            icon.frame(width: 20)
+            Text(Self.verb(tool.name, running: tool.running)).font(.subheadline.weight(.medium)).layoutPriority(1)
+            Text(Self.detail(tool))
+                .font(.system(.footnote, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 6)
+            if tool.running, let start = tool.startedAt {
+                Text(start, style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(Theme.working)
+            } else if let ms = tool.durationMs {
+                Text(Self.duration(ms)).font(.footnote.monospacedDigit()).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder private var icon: some View {
         if tool.running {
-            ProgressView().controlSize(.mini)
+            ProgressView().controlSize(.small)
         } else if tool.isError {
-            Image(systemName: "xmark.circle.fill").foregroundStyle(.red).font(.caption)
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.danger)
         } else {
-            Image(systemName: Self.symbol(tool.name)).foregroundStyle(.secondary).font(.caption)
+            Image(systemName: Self.symbol(tool.name)).foregroundStyle(.secondary)
         }
+    }
+
+    /// One-line description: commands lose their leading `cd … &&`, paths keep their last two components.
+    static func detail(_ tool: ToolCall) -> String {
+        if let command = tool.args?["command"]?.string {
+            var line = firstLine(command)
+            if line.hasPrefix("cd "), let r = line.range(of: " && ") ?? line.range(of: "; ") {
+                let rest = line[r.upperBound...].trimmingCharacters(in: .whitespaces)
+                if !rest.isEmpty { line = rest }
+            }
+            return line
+        }
+        if let path = tool.args?["path"]?.string ?? tool.args?["file_path"]?.string {
+            let parts = path.split(separator: "/")
+            return parts.count > 2 ? "…/" + parts.suffix(2).joined(separator: "/") : path
+        }
+        return firstLine(tool.summary)
+    }
+
+    static func firstLine(_ s: String) -> String {
+        s.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true).first.map(String.init) ?? ""
+    }
+
+    static func verb(_ name: String, running: Bool = false) -> String {
+        switch name.lowercased() {
+        case "bash": running ? "Running" : "Ran"
+        case "read": running ? "Reading" : "Read"
+        case "write": running ? "Writing" : "Wrote"
+        case "edit": running ? "Editing" : "Edited"
+        case "grep", "find": running ? "Searching" : "Searched"
+        case "ls": running ? "Listing" : "Listed"
+        case "ask_user": running ? "Asking" : "Asked"
+        default: name
+        }
+    }
+
+    /// Last few lines of a running tool's output, for the live preview.
+    static func outputTail(_ output: String, lines: Int = 6) -> String {
+        output.split(separator: "\n", omittingEmptySubsequences: true).suffix(lines).joined(separator: "\n")
     }
 
     static func symbol(_ name: String) -> String {
         switch name.lowercased() {
         case "bash": "terminal"
         case "read": "doc.text"
-        case "write", "edit": "pencil"
+        case "write", "edit": "pencil.line"
         case "grep", "find", "ls": "magnifyingglass"
         case "ask_user": "questionmark.bubble"
         default: "wrench.and.screwdriver"
@@ -208,16 +376,75 @@ struct ToolRow: View {
     }
 }
 
-struct TypingIndicator: View {
-    @State private var phase = 0.0
+struct ToolDetailView: View {
+    let tool: ToolCall
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(0..<3) { i in
-                Circle().frame(width: 6, height: 6)
-                    .opacity(0.3 + 0.7 * abs(sin(phase + Double(i) * 0.6)))
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 8) {
+                        if tool.running {
+                            Chip(icon: "circle.dotted", text: "Running", tint: Theme.working)
+                        } else if tool.isError {
+                            Chip(icon: "exclamationmark.circle.fill", text: "Failed", tint: Theme.danger)
+                        } else {
+                            Chip(icon: "checkmark.circle.fill", text: "Done", tint: Theme.ok)
+                        }
+                        if let ms = tool.durationMs { Chip(icon: "clock", text: ToolLine.duration(ms)) }
+                    }
+                    if let input {
+                        section("Input") { CodeBlock(language: input.language, code: input.text) }
+                    }
+                    if !tool.output.isEmpty {
+                        section("Output") {
+                            CodeBlock(code: tool.output.count > 20_000 ? "…" + String(tool.output.suffix(20_000)) : tool.output)
+                        }
+                    }
+                }
+                .padding(16)
             }
+            .background(Theme.background.ignoresSafeArea())
+            .navigationTitle(tool.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .foregroundStyle(.secondary)
-        .onAppear { withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) { phase = .pi } }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    private var input: (language: String, text: String)? {
+        guard let args = tool.args else { return nil }
+        if let command = args["command"]?.string { return ("bash", command) }
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? enc.encode(args), let text = String(data: data, encoding: .utf8), text != "{}" else {
+            return nil
+        }
+        return ("json", text)
+    }
+}
+
+/// Shown under the transcript while the agent is mid-turn.
+struct WorkingIndicator: View {
+    let label: String
+    @State private var on = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Circle().fill(Theme.working).frame(width: 9, height: 9)
+                .scaleEffect(on ? 1 : 0.55)
+                .opacity(on ? 1 : 0.45)
+            Text(label).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+        .onAppear { withAnimation(.easeInOut(duration: 0.8).repeatForever()) { on = true } }
     }
 }

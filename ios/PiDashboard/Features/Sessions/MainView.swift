@@ -17,8 +17,10 @@ struct MainView: View {
                 ContentUnavailableView("Pick a session",
                                        systemImage: "bubble.left.and.text.bubble.right",
                                        description: Text("\(store.liveCount) live · \(store.sessions.count) total"))
+                    .background(Theme.background.ignoresSafeArea())
             }
         }
+        .tint(Theme.ink)
         .sheet(isPresented: $showSettings) {
             NavigationStack { SettingsView(store: store) }
         }

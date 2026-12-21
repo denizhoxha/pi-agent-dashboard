@@ -12,7 +12,7 @@ struct PromptCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("The agent needs you", systemImage: "questionmark.bubble.fill")
                 .font(.caption.bold())
-                .foregroundStyle(.purple)
+                .foregroundStyle(Theme.needsYou)
             Text(prompt.question).font(.subheadline.weight(.semibold))
             if let m = prompt.message, !m.isEmpty {
                 Text(m).font(.footnote).foregroundStyle(.secondary)
@@ -23,10 +23,11 @@ struct PromptCard: View {
                 Button("Dismiss", role: .cancel, action: onCancel).font(.footnote)
             }
         }
-        .padding(12)
-        .background(.purple.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.purple.opacity(0.4)))
-        .padding(.horizontal, 10)
+        .padding(14)
+        .card(radius: 20, stroke: Theme.needsYou.opacity(0.45))
+        .shadow(color: .black.opacity(0.07), radius: 14, y: 4)
+        .tint(Theme.ink)
+        .padding(.horizontal, 12)
         .padding(.top, 8)
         .onAppear { input = prompt.defaultValue ?? "" }
     }
@@ -35,7 +36,8 @@ struct PromptCard: View {
         switch prompt.type {
         case "confirm":
             HStack {
-                Button("Yes") { onAnswer(PendingPrompt.encode(confirmed: true)) }.buttonStyle(.borderedProminent)
+                Button("Yes") { onAnswer(PendingPrompt.encode(confirmed: true)) }
+                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.background)
                 Button("No") { onAnswer(PendingPrompt.encode(confirmed: false)) }.buttonStyle(.bordered)
             }
         case "select":
@@ -58,7 +60,7 @@ struct PromptCard: View {
                 Button("Submit") {
                     onAnswer(PendingPrompt.encode(values: prompt.options.filter(picked.contains)))
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).foregroundStyle(Theme.background)
             }
         case "input", "editor":
             otherField

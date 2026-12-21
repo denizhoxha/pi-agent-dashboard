@@ -28,6 +28,11 @@ final class DashboardStore {
     private(set) var prompts: [String: [PendingPrompt]] = [:]   // sessionId → prompts
     private(set) var models: [String] = []
     private(set) var lastError: String?
+    /// Sessions whose history has arrived (even if it was empty).
+    private(set) var replayed: Set<String> = []
+    /// Set when a session this device asked for shows up, so the UI can open it.
+    private(set) var spawnedSessionId: String?
+    private var pendingSpawn: (requestId: String, cwd: String)?
 
     private var live: LiveConnection?
     private var subscribed: Set<String> = []
@@ -234,8 +239,12 @@ final class DashboardStore {
                     "provider": .string(parts[0]), "modelId": .string(parts[1])])
     }
 
+    func consumeSpawnedSession() { spawnedSessionId = nil }
+
     func spawnSession(cwd: String) {
-        live?.send(["type": "spawn_session", "cwd": .string(cwd), "requestId": .string(UUID().uuidString)])
+        let requestId = UUID().uuidString
+        pendingSpawn = (requestId, cwd)
+        live?.send(["type": "spawn_session", "cwd": .string(cwd), "requestId": .string(requestId)])
     }
 
     func refreshSessionsFromREST() async {
@@ -259,7 +268,18 @@ final class DashboardStore {
                 if let s = SessionInfo(json: item) { upsertSession(s) }
             }
         case "session_added":
-            if let s = frame["session"].flatMap(SessionInfo.init(json:)) { upsertSession(s) }
+            if let s = frame["session"].flatMap(SessionInfo.init(json:)) {
+                let isNew = sessions[s.id] == nil
+                upsertSession(s)
+                // The server echoes our spawn `requestId`; older servers only give the folder.
+                if let pending = pendingSpawn {
+                    let echoed = frame["spawnRequestId"]?.string
+                    if echoed == pending.requestId || (echoed == nil && isNew && s.cwd == pending.cwd) {
+                        pendingSpawn = nil
+                        spawnedSessionId = s.id
+                    }
+                }
+            }
         case "session_updated":
             if let id = frame["sessionId"]?.string, let updates = frame["updates"]?.object {
                 if var s = sessions[id] { s.merge(updates); sessions[id] = s }
@@ -281,6 +301,7 @@ final class DashboardStore {
             var r = transcripts[id] ?? TranscriptReducer()
             r.apply(seq: frame["seq"]?.int, event: ev)
             transcripts[id] = r
+            replayed.insert(id)
         case "event_replay":
             guard let id = frame["sessionId"]?.string else { return }
             var r = transcripts[id] ?? TranscriptReducer()
@@ -288,6 +309,7 @@ final class DashboardStore {
                 if let ev = e["event"] { r.apply(seq: e["seq"]?.int, event: ev) }
             }
             transcripts[id] = r
+            replayed.insert(id)
         case "prompt_request":
             if let p = PendingPrompt(frame: frame) {
                 var list = prompts[p.sessionId] ?? []

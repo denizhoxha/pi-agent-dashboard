@@ -14,6 +14,9 @@ struct TranscriptReducer: Sendable {
 
     private var indexById: [String: Int] = [:]
     private var openAssistantId: String?
+    /// Assistant row closed early because its tool call was announced before
+    /// the message ended; later snapshots of that message still belong to it.
+    private var toolClosedAssistantId: String?
     private var counter = 0
 
     mutating func reset() {
@@ -33,7 +36,7 @@ struct TranscriptReducer: Sendable {
 
         switch type {
         case "message_start":
-            handleMessage(data["message"], timestamp: ts, final: false)
+            handleMessage(data["message"], timestamp: ts, final: false, start: true)
         case "message_update":
             handleMessage(data["message"], timestamp: ts, final: false)
         case "message_end":
@@ -74,6 +77,7 @@ struct TranscriptReducer: Sendable {
             }
         case "agent_end":
             closeAssistant()
+            toolClosedAssistantId = nil
             markRunningToolsDone()
             if let err = data["error"]?.string ?? data["error"]?["message"]?.string {
                 append(.notice(Notice(id: nextId("n"), kind: .error, text: err)))
@@ -96,7 +100,7 @@ struct TranscriptReducer: Sendable {
 
     // MARK: - Messages
 
-    private mutating func handleMessage(_ message: JSONValue?, timestamp: Date?, final: Bool) {
+    private mutating func handleMessage(_ message: JSONValue?, timestamp: Date?, final: Bool, start: Bool = false) {
         guard let message, let role = message["role"]?.string else { return }
         switch role {
         case "user":
@@ -111,6 +115,24 @@ struct TranscriptReducer: Sendable {
             let thinking = Self.joined(content, kind: "thinking", field: "thinking")
             let err = message["stopReason"]?.string == "error" ? message["errorMessage"]?.string : nil
             let model = message["model"]?.string
+            if openAssistantId == nil {
+                // The same message can arrive again after its row was closed: a tool call is
+                // announced before `message_end`, or the server repeats the final snapshot.
+                func compatible(_ m: AssistantMessage) -> Bool {
+                    (text.hasPrefix(m.text) || m.text.hasPrefix(text))
+                        && (thinking.hasPrefix(m.thinking) || m.thinking.hasPrefix(thinking))
+                }
+                if !start, let id = toolClosedAssistantId, let idx = indexById[id],
+                   case .assistant(let m) = items[idx], compatible(m) {
+                    openAssistantId = id
+                } else if case .assistant(let last)? = items.last {
+                    let hasContent = !text.isEmpty || !thinking.isEmpty
+                    let same = start ? (!text.isEmpty && text == last.text && thinking == last.thinking)
+                                     : (hasContent && compatible(last))
+                    if same { openAssistantId = last.id }
+                }
+            }
+            toolClosedAssistantId = nil
             if let id = openAssistantId, let idx = indexById[id], case .assistant(var m) = items[idx] {
                 // Never let a shorter snapshot erase streamed text.
                 if !text.isEmpty { m.text = text }
@@ -160,7 +182,9 @@ struct TranscriptReducer: Sendable {
             update(&t)
             items[idx] = .tool(t)
         } else if let t = create() {
+            let closing = openAssistantId
             closeAssistant()
+            if let closing { toolClosedAssistantId = closing }
             append(.tool(t))
         }
     }
