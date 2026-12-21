@@ -19,6 +19,8 @@ targets:
       path: PiDashboard/Resources/Info.plist
       properties:
         CFBundleDisplayName: PiGo
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false
         LSApplicationCategoryType: public.app-category.developer-tools
         UILaunchScreen:
