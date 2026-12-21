@@ -236,6 +236,11 @@ struct ActivityGroupView: View {
                             .padding(.horizontal, 12)
                             .padding(.bottom, 11)
                     }
+                    if !call.images.isEmpty {
+                        ToolImageStrip(images: call.images, height: 96)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 11)
+                    }
                 }
             }
             .buttonStyle(.plain)
@@ -300,6 +305,9 @@ struct ToolLine: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 6)
+            if let stats = tool.diffStats, stats.added + stats.removed > 0 {
+                DiffStatsLabel(added: stats.added, removed: stats.removed)
+            }
             if tool.running, let start = tool.startedAt {
                 Text(start, style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(Theme.working)
             } else if let ms = tool.durationMs {
@@ -394,8 +402,21 @@ struct ToolDetailView: View {
                         }
                         if let ms = tool.durationMs { Chip(icon: "clock", text: ToolLine.duration(ms)) }
                     }
-                    if let input {
+                    if let path = tool.filePath {
+                        Label(path, systemImage: "doc")
+                            .font(.footnote.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    if let lines = tool.diffLines, !lines.isEmpty {
+                        section("Changes") { DiffView(lines: lines) }
+                    } else if tool.name.lowercased() == "write", let content = tool.args?["content"]?.string {
+                        section("Content") { CodeBlock(code: content) }
+                    } else if let input {
                         section("Input") { CodeBlock(language: input.language, code: input.text) }
+                    }
+                    if !tool.images.isEmpty {
+                        section("Images") { ToolImageStrip(images: tool.images, height: 180) }
                     }
                     if !tool.output.isEmpty {
                         section("Output") {

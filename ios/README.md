@@ -83,3 +83,12 @@ The upstream source of truth is `packages/shared/src/browser-protocol.ts`.
 
 Push notifications (the server supports FCM/webhook transports), image attachments, diff/file
 viewer, OpenSpec board, terminals, and loading earlier history (`history_backfill`).
+
+## Debugging the event stream
+
+Debug builds can record every frame the app receives (long strings clipped):
+
+```bash
+SIMCTL_CHILD_PI_EVENT_LOG=1 xcrun simctl launch booted com.gitrealm.pidashboard
+cat "$(xcrun simctl get_app_container booted com.gitrealm.pidashboard data)/tmp/pi-events.jsonl"
+```

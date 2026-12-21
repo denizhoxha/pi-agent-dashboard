@@ -258,6 +258,9 @@ final class DashboardStore {
 
     func handle(_ frame: JSONValue) {
         guard let type = frame["type"]?.string else { return }
+        #if DEBUG
+        Self.debugLog(frame)
+        #endif
         switch type {
         case "sessions_snapshot", "sessions_list":
             for item in frame["sessions"]?.array ?? [] {
@@ -336,4 +339,28 @@ final class DashboardStore {
         if var existing = sessions[s.id] { existing.merge(s.raw); sessions[s.id] = existing }
         else { sessions[s.id] = s }
     }
+
+    #if DEBUG
+    /// Launch with `SIMCTL_CHILD_PI_EVENT_LOG=1` to append every received frame to
+    /// `tmp/pi-events.jsonl` in the app container (long strings clipped).
+    private static let debugLogHandle: FileHandle? = {
+        guard ProcessInfo.processInfo.environment["PI_EVENT_LOG"] != nil else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("pi-events.jsonl")
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        return try? FileHandle(forWritingTo: url)
+    }()
+
+    private static func debugLog(_ frame: JSONValue) {
+        guard let handle = debugLogHandle else { return }
+        func clip(_ v: JSONValue) -> JSONValue {
+            switch v {
+            case .string(let s): return s.count > 160 ? .string(String(s.prefix(160)) + "…(\(s.count))") : v
+            case .array(let a): return .array(a.map(clip))
+            case .object(let o): return .object(o.mapValues(clip))
+            default: return v
+            }
+        }
+        handle.write(Data((clip(frame).compactText + "\n").utf8))
+    }
+    #endif
 }

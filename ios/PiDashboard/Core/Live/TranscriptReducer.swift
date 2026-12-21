@@ -32,6 +32,8 @@ struct TranscriptReducer: Sendable {
         }
         guard let type = event["eventType"]?.string else { return true }
         let data = event["data"] ?? .null
+        // Oversized events arrive as a stub; the `toolResult` message that follows carries the result.
+        if data["__truncated"]?.bool == true { return true }
         let ts = event["timestamp"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) }
 
         switch type {
@@ -66,14 +68,30 @@ struct TranscriptReducer: Sendable {
                 ?? ""
             let isError = data["isError"]?.bool ?? false
             let duration = data["durationMs"]?.double
+            let diff = (data["result"]?["details"] ?? data["details"])?["diff"]?.string
+            let images = ToolImage.list(from: data["result"]?["content"] ?? data["content"])
             upsertTool(id: id) { t in
                 if !output.isEmpty { t.output = output }
+                if let diff, !diff.isEmpty { t.diff = diff }
+                if !images.isEmpty { t.images = images }
                 t.isError = t.isError || isError
                 t.running = false
                 if let duration { t.durationMs = duration }
             } create: {
                 ToolCall(id: id, name: data["toolName"]?.string ?? "tool", args: data["input"],
-                         output: output, isError: isError, running: false, durationMs: duration, startedAt: ts)
+                         output: output, isError: isError, running: false, durationMs: duration, startedAt: ts,
+                         diff: diff, images: images)
+            }
+        case "attachment_fitted":
+            guard let id = data["attachmentId"]?.string, let bytes = data["data"]?.string, !bytes.isEmpty else { break }
+            let mime = data["mimeType"]?.string
+            for (i, item) in items.enumerated() {
+                guard case .tool(var t) = item, t.images.contains(where: { $0.attachmentId == id }) else { continue }
+                t.images = t.images.map { img in
+                    guard img.attachmentId == id else { return img }
+                    return ToolImage(mimeType: mime ?? img.mimeType, data: bytes, attachmentId: id)
+                }
+                items[i] = .tool(t)
             }
         case "agent_end":
             closeAssistant()
@@ -149,8 +167,23 @@ struct TranscriptReducer: Sendable {
                 openAssistantId = id
             }
             if final { openAssistantId = nil }
+        case "toolResult":
+            // The result as the model sees it. Also the only copy when the
+            // `tool_execution_end` event was too large to send.
+            guard let id = message["toolCallId"]?.string, !id.isEmpty else { return }
+            let text = Self.text(of: message["content"]) ?? ""
+            let images = ToolImage.list(from: message["content"])
+            let isError = message["isError"]?.bool ?? false
+            let duration = message["durationMs"]?.double
+            upsertTool(id: id) { t in
+                if t.output.isEmpty, !text.isEmpty { t.output = text }
+                if t.images.isEmpty, !images.isEmpty { t.images = images }
+                t.isError = t.isError || isError
+                t.running = false
+                if t.durationMs == nil { t.durationMs = duration }
+            } create: { nil }
         default:
-            // toolResult / custom / system roles are represented via tool rows.
+            // custom / system roles have no row of their own.
             break
         }
     }
@@ -177,6 +210,7 @@ struct TranscriptReducer: Sendable {
     // MARK: - Tools
 
     private mutating func upsertTool(id: String, update: (inout ToolCall) -> Void, create: () -> ToolCall?) {
+        guard !id.isEmpty else { return }
         let key = "tool-" + id
         if let idx = indexById[key], case .tool(var t) = items[idx] {
             update(&t)
