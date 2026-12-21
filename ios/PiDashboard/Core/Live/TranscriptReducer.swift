@@ -32,6 +32,13 @@ struct TranscriptReducer: Sendable {
         return false
     }
 
+    /// A `notify` from the agent's extensions. Repeats of the same id are ignored.
+    mutating func appendNotice(id: String, kind: Notice.Kind, text: String) {
+        let key = "notify-" + id
+        guard indexById[key] == nil, !text.isEmpty else { return }
+        append(.notice(Notice(id: key, kind: kind, text: text)))
+    }
+
     mutating func reset() {
         self = TranscriptReducer()
     }

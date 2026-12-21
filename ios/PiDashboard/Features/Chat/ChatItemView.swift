@@ -81,15 +81,21 @@ struct NoticeRow: View {
     let notice: Notice
 
     var body: some View {
-        let isError = notice.kind == .error
-        Label(notice.text, systemImage: isError ? "exclamationmark.octagon.fill" : "info.circle")
+        let (icon, tint): (String, Color) = switch notice.kind {
+        case .error: ("exclamationmark.octagon.fill", Theme.danger)
+        case .warning: ("exclamationmark.triangle.fill", Theme.working)
+        case .success: ("checkmark.circle.fill", Theme.ok)
+        case .info: ("info.circle", .secondary)
+        }
+        let tinted = notice.kind != .info
+        Label(notice.text, systemImage: icon)
             .font(.footnote)
-            .foregroundStyle(isError ? Theme.danger : .secondary)
+            .foregroundStyle(tint)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .card(radius: 12, fill: isError ? Theme.danger.opacity(0.08) : Theme.sunken,
-                  stroke: isError ? Theme.danger.opacity(0.25) : .clear)
+            .card(radius: 12, fill: tinted ? tint.opacity(0.08) : Theme.sunken,
+                  stroke: tinted ? tint.opacity(0.25) : .clear)
     }
 }
 

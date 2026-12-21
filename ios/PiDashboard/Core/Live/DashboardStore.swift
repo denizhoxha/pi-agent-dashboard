@@ -398,6 +398,13 @@ final class DashboardStore {
                 pendingSpawn = nil
                 toast = Toast(text: frame["message"]?.string ?? "Couldn't start a session.", isError: true)
             }
+        case "notify":
+            if let sid = frame["sessionId"]?.string, let text = frame["message"]?.string {
+                var r = transcripts[sid] ?? TranscriptReducer()
+                r.appendNotice(id: frame["notifyId"]?.string ?? UUID().uuidString,
+                               kind: Notice.Kind(level: frame["level"]?.string), text: text)
+                transcripts[sid] = r
+            }
         case "models_list":
             models = (frame["models"]?.array ?? []).compactMap { m in
                 if let s = m.string { return s }
