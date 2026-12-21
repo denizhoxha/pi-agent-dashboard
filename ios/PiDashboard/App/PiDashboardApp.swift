@@ -57,7 +57,7 @@ final class AppModel {
         // For App Store screenshots: launch straight into the demo.
         // UI tests start from a clean sidebar.
         if ProcessInfo.processInfo.arguments.contains("-PiResetHidden") {
-            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("hiddenFolders.") {
+            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("hiddenFolders.") || key.hasPrefix("setupBypass.") {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }

@@ -25,8 +25,10 @@ struct SessionListView: View {
 
             ForEach(folders) { folder in
                 Section {
-                    if store.spawningCwd == folder.cwd, let since = store.spawnStartedAt {
-                        StartingSessionCard(folder: folder.name, since: since)
+                    if store.spawningCwd == folder.cwd, let since = store.projectSetup?.startedAt ?? store.spawnStartedAt {
+                        StartingSessionCard(folder: folder.name, since: since, setup: store.projectSetup?.phase)
+                            .contentShape(Rectangle())
+                            .onTapGesture { selection = DashboardStore.startingSelection }
                             .plainRow()
                     }
                     if !collapsed.contains(folder.cwd) {
@@ -240,6 +242,24 @@ struct ConnectionBanner: View {
 struct StartingSessionCard: View {
     let folder: String
     let since: Date
+    var setup: ProjectSetup.Phase? = nil
+
+    private var title: String {
+        switch setup {
+        case .needsApproval: "Setup needs your OK"
+        case .failed: "Project setup failed"
+        case .running: "Setting up project…"
+        default: "Starting new session…"
+        }
+    }
+    private var detail: String {
+        switch setup {
+        case .needsApproval: "\(folder) runs a setup script before its first session. Open it to allow it."
+        case .failed: "Open it to see why, start anyway or try again."
+        case .running: "Installing what \(folder) needs on your computer. The session starts right after."
+        default: "pi is starting in \(folder) on your computer. It opens here as soon as it's ready."
+        }
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -248,11 +268,11 @@ struct StartingSessionCard: View {
                 .background(Theme.working.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Starting new session…").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                    Text(title).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
                     Spacer(minLength: 6)
                     Text(since, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(Theme.working)
                 }
-                Text("pi is starting in \(folder) on your computer. It opens here as soon as it's ready.")
+                Text(detail)
                     .font(.subheadline).foregroundStyle(SessionRow.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -260,7 +280,7 @@ struct StartingSessionCard: View {
         .padding(14)
         .card(stroke: Theme.working.opacity(0.35))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Starting new session in \(folder)")
+        .accessibilityLabel("\(title) \(folder)")
         .accessibilityIdentifier("starting-session")
         .transition(.opacity.combined(with: .move(edge: .top)))
     }

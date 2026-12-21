@@ -82,7 +82,9 @@ struct StartingSessionPage: View {
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
-            if let failure = store.spawnFailure, store.spawningCwd == nil {
+            if let setup = store.projectSetup {
+                ProjectSetupView(store: store, setup: setup, folder: folder, onClose: onClose)
+            } else if let failure = store.spawnFailure, store.spawningCwd == nil {
                 Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 34)).foregroundStyle(Theme.danger)
                 Text("Couldn't start the session").font(.title3.weight(.semibold))
                 Text(failure.message).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -131,6 +133,90 @@ struct StartingSessionPage: View {
         .accessibilityIdentifier("starting-page")
         .onAppear { store.startingPageVisible = true }
         .onDisappear { store.startingPageVisible = false }
+    }
+}
+
+/// The folder's first-run setup on the starting page: allow it, watch it, or get past a failure.
+struct ProjectSetupView: View {
+    let store: DashboardStore
+    let setup: ProjectSetup
+    let folder: String
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 16) {
+            switch setup.phase {
+            case .checking:
+                ProgressView().controlSize(.large)
+                Text("Starting new session…").font(.title3.weight(.semibold))
+                Text("Checking whether **\(folder)** needs setting up first.")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            case .needsApproval(let command, _):
+                Image(systemName: "hammer.fill").font(.system(size: 30)).foregroundStyle(Theme.accent)
+                Text("Set up \(folder) first?").font(.title3.weight(.semibold))
+                Text("This project runs a setup script before its first session. The dashboard will run it "
+                     + "on your computer and remember that you allowed it.")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                OutputBox(lines: [command]).accessibilityIdentifier("setup-command")
+                VStack(spacing: 10) {
+                    Button { store.approveSetup() } label: { Text("Allow and run setup").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("setup-allow")
+                    HStack(spacing: 12) {
+                        Button("Back") { store.cancelSetup(); onClose() }.buttonStyle(.bordered)
+                        Button("Start without setup") { store.startWithoutSetup() }.buttonStyle(.bordered)
+                            .accessibilityIdentifier("setup-skip")
+                    }
+                }
+                .tint(Theme.accent)
+            case .running:
+                ProgressView().controlSize(.large)
+                Text("Setting up \(folder)…").font(.title3.weight(.semibold))
+                Text("Installing what the project needs. This runs once; the session starts right after.")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(setup.startedAt, style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(Theme.working)
+                if !setup.output.isEmpty { OutputBox(lines: setup.output).accessibilityIdentifier("setup-output") }
+                Button("Start now without waiting") { store.startWithoutSetup() }
+                    .font(.footnote).tint(Theme.accent)
+            case .failed(let message, _):
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 34)).foregroundStyle(Theme.danger)
+                Text("Project setup failed").font(.title3.weight(.semibold))
+                Text(message).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if !setup.output.isEmpty { OutputBox(lines: setup.output).accessibilityIdentifier("setup-output") }
+                Text("The session often starts fine anyway, for example when only a last optional step broke. "
+                     + "If you start anyway, the app does that for this folder from now on.")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                VStack(spacing: 10) {
+                    Button { store.startWithoutSetup() } label: { Text("Start session anyway").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("setup-start-anyway")
+                    HStack(spacing: 12) {
+                        Button("Back") { store.cancelSetup(); onClose() }.buttonStyle(.bordered)
+                        Button("Try setup again") { store.retrySetup() }.buttonStyle(.bordered)
+                    }
+                }
+                .tint(Theme.accent)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("project-setup")
+    }
+}
+
+/// A few lines of command output, newest at the bottom.
+private struct OutputBox: View {
+    let lines: [String]
+
+    var body: some View {
+        Text(lines.joined(separator: "\n"))
+            .font(.caption.monospaced())
+            .foregroundStyle(Theme.ink.opacity(0.85))
+            .lineLimit(10)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: 520, alignment: .leading)
+            .padding(12)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .textSelection(.enabled)
     }
 }
 

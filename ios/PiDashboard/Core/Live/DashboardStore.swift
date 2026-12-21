@@ -96,6 +96,121 @@ final class DashboardStore {
         guard let cwd = spawnFailure?.cwd ?? lastSpawnCwd else { return }
         spawnSession(cwd: cwd)
     }
+
+    // MARK: - Project setup (before a new session)
+
+    /// The folder's first-run setup, while it is checked, waits for approval, runs or has failed.
+    private(set) var projectSetup: ProjectSetup?
+    /// Tests and the demo replace this; live it is the dashboard's REST API.
+    var setupAPI: ProjectSetupAPI?
+    private var setupTask: Task<Void, Never>?
+
+    private var activeSetupAPI: ProjectSetupAPI? {
+        if let setupAPI { return setupAPI }
+        if isDemo { return DemoProjectSetupAPI(store: self) }
+        return live?.activeClient.map { LiveProjectSetupAPI(client: $0) }
+    }
+
+    /// Ask the dashboard whether the folder needs its setup first; run it if so, then start pi.
+    private func prepareAndStart(cwd: String) {
+        guard let api = activeSetupAPI else { return launchSession(cwd: cwd) }
+        let setup = ProjectSetup(cwd: cwd, phase: .checking, requestId: UUID().uuidString)
+        projectSetup = setup
+        setupTask?.cancel()
+        setupTask = Task { [weak self] in
+            // A dashboard that can't answer (older server, no rights) never blocks a start.
+            let status = (try? await api.status(cwd: cwd)) ?? SetupStatus()
+            guard let self, !Task.isCancelled, self.projectSetup?.requestId == setup.requestId else { return }
+            if !status.hasHook || (status.trusted && !status.needsInit) { return self.finishSetup(start: true) }
+            await self.runSetup(api: api, confirmHash: nil)
+        }
+    }
+
+    private func runSetup(api: ProjectSetupAPI, confirmHash: String?) async {
+        guard var setup = projectSetup else { return }
+        setup.phase = .running
+        setup.output = []
+        setup.startedAt = .now
+        projectSetup = setup
+        send(["type": "worktree_init_subscribe", "requestId": .string(setup.requestId), "cwd": .string(setup.cwd)])
+        let result = await api.run(cwd: setup.cwd, requestId: setup.requestId, confirmHash: confirmHash)
+        guard !Task.isCancelled, projectSetup?.requestId == setup.requestId else { return }
+        switch result {
+        case .done:
+            startsDespiteFailedSetup.remove(setup.cwd)
+            finishSetup(start: true)
+        case .untrusted(let command, let hash):
+            // Nothing ran: the dashboard asks for the script to be allowed first.
+            projectSetup?.phase = .needsApproval(command: command, hash: hash)
+        case .failed(let message, let output): setupFailed(message: message, output: output)
+        case .unknown: break   // the live events below finish it
+        }
+    }
+
+    /// Allow the project's setup script (remembered by the dashboard) and run it.
+    func approveSetup() {
+        guard case .needsApproval(_, let hash) = projectSetup?.phase, let api = activeSetupAPI else { return }
+        setupTask = Task { [weak self] in await self?.runSetup(api: api, confirmHash: hash) }
+    }
+
+    func retrySetup() {
+        guard let cwd = projectSetup?.cwd else { return }
+        prepareAndStart(cwd: cwd)
+    }
+
+    /// Start pi without (or without waiting for) the setup. A project whose setup failed may
+    /// still start fine, e.g. when only an optional last step broke.
+    func startWithoutSetup() {
+        if case .failed = projectSetup?.phase, let cwd = projectSetup?.cwd { startsDespiteFailedSetup.insert(cwd) }
+        finishSetup(start: true)
+    }
+
+    /// Leave the setup (it keeps running on the computer if it had started).
+    func cancelSetup() { finishSetup(start: false) }
+
+    private func setupFailed(message: String, output: String) {
+        guard let setup = projectSetup else { return }
+        if startsDespiteFailedSetup.contains(setup.cwd) {
+            // You chose to start anyway before: keep doing that, but say so.
+            toast = Toast(text: "\((setup.cwd as NSString).lastPathComponent)'s setup failed again; "
+                          + "started the session anyway, as before.", isError: false)
+            return finishSetup(start: true)
+        }
+        projectSetup?.phase = .failed(message: ProjectSetup.describe(failure: message), output: output)
+        if !output.isEmpty { projectSetup?.output = ProjectSetup.tail(output) }
+    }
+
+    /// Folders whose failing setup you chose to start past (remembered on this device).
+    private var startsDespiteFailedSetup: Set<String> {
+        get { Set(hiddenFolderStore.stringArray(forKey: "setupBypass." + profile.id) ?? []) }
+        set { hiddenFolderStore.set(Array(newValue).sorted(), forKey: "setupBypass." + profile.id) }
+    }
+
+    private func finishSetup(start: Bool) {
+        guard let setup = projectSetup else { return }
+        setupTask?.cancel()
+        projectSetup = nil
+        if setup.phase != .checking {
+            send(["type": "worktree_init_unsubscribe", "requestId": .string(setup.requestId), "cwd": .string(setup.cwd)])
+        }
+        if start { launchSession(cwd: setup.cwd) }
+    }
+
+    /// Live setup events. Only one setup runs from the app at a time, and the dashboard may
+    /// report the folder under its resolved path, so any event while running belongs to it.
+    private func handleSetupEvent(_ type: String, _ frame: JSONValue) {
+        guard let setup = projectSetup, setup.phase == .running else { return }
+        if let rid = frame["requestId"]?.string, !rid.isEmpty, rid != setup.requestId,
+           let cwd = frame["cwd"]?.string, cwd != setup.cwd { return }
+        switch type {
+        case "worktree_init_progress":
+            projectSetup?.output = ProjectSetup.tail(frame["line"]?.string ?? "")
+        case "worktree_init_done":
+            finishSetup(start: true)
+        default:
+            setupFailed(message: frame["message"]?.string ?? "The setup failed.", output: frame["stderr"]?.string ?? "")
+        }
+    }
     /// Give up waiting after this long with no session and no error. The server itself stops
     /// a pi that hasn't connected after 30 s (and says so), so this only covers silence.
     var spawnFallbackSeconds: Double = 45
@@ -694,11 +809,18 @@ final class DashboardStore {
     func endSession(_ sessionId: String) { send(["type": "shutdown", "sessionId": .string(sessionId)]) }
 
     /// The folder a new session is starting in (until it connects or fails).
-    var spawningCwd: String? { pendingSpawn?.cwd }
+    var spawningCwd: String? { pendingSpawn?.cwd ?? projectSetup?.cwd }
 
+    /// "New session here": runs the folder's setup first when it needs one, then starts pi.
     func spawnSession(cwd: String) {
-        let requestId = UUID().uuidString
         if hiddenAt[cwd] != nil { showFolder(cwd) }
+        spawnFailure = nil
+        lastSpawnCwd = cwd
+        prepareAndStart(cwd: cwd)
+    }
+
+    private func launchSession(cwd: String) {
+        let requestId = UUID().uuidString
         spawnFailure = nil
         lastSpawnCwd = cwd
         pendingSpawn = (requestId, cwd)
@@ -874,6 +996,8 @@ final class DashboardStore {
             }
         case "folder_refused":
             toast = Toast(text: "The server doesn't allow that folder.", isError: true)
+        case "worktree_init_progress", "worktree_init_done", "worktree_init_failed":
+            handleSetupEvent(type, frame)
         case "spawn_register_timeout":
             // pi was started but never connected back; the server stopped it.
             let cwd = frame["cwd"]?.string ?? pendingSpawn?.cwd ?? ""

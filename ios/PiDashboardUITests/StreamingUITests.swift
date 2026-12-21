@@ -199,6 +199,44 @@ final class StreamingUITests: XCTestCase {
                        "the reason is shown once")
     }
 
+    private func newSessionInLastFolder(_ app: XCUIApplication) {
+        let actions = app.buttons.matching(identifier: "Folder actions")
+        XCTAssertTrue(actions.firstMatch.waitForExistence(timeout: 10))
+        actions.element(boundBy: actions.count - 1).tap()
+        app.buttons["New session here"].tap()
+    }
+
+    /// A project with a setup script you haven't allowed: the app shows the script, runs it
+    /// once allowed (with its output live), then starts the session by itself.
+    func testNewSessionAsksToRunTheProjectSetupThenStarts() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PiDemo", "-PiResetHidden", "-PiDemoSetup", "approve"]
+        app.launch()
+        newSessionInLastFolder(app)
+        XCTAssertTrue(app.buttons["setup-allow"].waitForExistence(timeout: 6), "asks before running the script")
+        XCTAssertTrue(app.staticTexts["setup-command"].label.contains("pnpm install"), "shows what it will run")
+        XCTAssertTrue(app.buttons["setup-skip"].exists)
+        app.buttons["setup-allow"].tap()
+        let output = app.staticTexts["setup-output"]
+        XCTAssertTrue(output.waitForExistence(timeout: 6), "shows the setup's output while it runs")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Setting up'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Ready for your first task"].waitForExistence(timeout: 20),
+                      "the session starts by itself after the setup")
+    }
+
+    /// A setup that fails says why and still lets you start the session.
+    func testFailedProjectSetupShowsWhyAndCanStartAnyway() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PiDemo", "-PiResetHidden", "-PiDemoSetup", "fail"]
+        app.launch()
+        newSessionInLastFolder(app)
+        XCTAssertTrue(app.staticTexts["Project setup failed"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["setup-output"].label.contains("commander.version"), "shows the error output")
+        XCTAssertTrue(app.buttons["Try setup again"].exists)
+        app.buttons["setup-start-anyway"].tap()
+        XCTAssertTrue(app.staticTexts["Ready for your first task"].waitForExistence(timeout: 15))
+    }
+
 }
 
 private extension XCUIElement {
