@@ -155,6 +155,8 @@ To promote the latest release, run:
 ios/ops/07-production.sh            # stage everything and review it in App Store Connect (optional)
 ios/ops/07-production.sh --submit   # send it to App Review
 ```
+Availability: every country except those in `ios/AppStore/metadata.json` → `excludeTerritories` (China mainland: needs an ICP filing). Until the EU trader status (Digital Services Act) is declared in App Store Connect ▸ Business, add `--exclude-eu`.
+
 `node ios/ops/asc.mjs status` shows every build, the review states and the tester links.
 
 When the UI changes, retake the store screenshots with `ios/ops/screenshots.sh`. It uses the demo, the Midnight theme and the 6.9" iPhone and 13" iPad simulators. Check the PNGs and commit them in a PR. Step 07 uploads whatever is committed, and skips the upload when nothing changed.
