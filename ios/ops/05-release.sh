@@ -103,7 +103,9 @@ fi
 UP_BASE="$(git merge-base HEAD "upstream/${UPSTREAM_BRANCH}" 2>/dev/null || echo unknown)"
 DESKTOP="$(gh release list --repo "$UPSTREAM_REPO" -L 1 --json tagName -q '.[0].tagName' 2>/dev/null || echo unknown)"
 NOTES="$OUT/release-notes.md"
+HANDWRITTEN="ios/AppStore/release-notes/${VER}.md"   # optional polished notes for this version
 {
+  if [ -f "$HANDWRITTEN" ]; then cat "$HANDWRITTEN"; echo; echo "---"; echo; fi
   echo "**PiGo ${VER}** (build ${NEW_BUILD}) — iPhone & iPad companion for [pi-dashboard](https://github.com/${UPSTREAM_REPO})."
   echo
   echo "- Built on upstream \`${UPSTREAM_BRANCH}\` ${UP_BASE:0:9}"

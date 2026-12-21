@@ -122,6 +122,24 @@ final class StreamingUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["thought-body"].exists)
     }
 
+
+    /// The token pill under the title sits on a solid band: chat text scrolled beneath it is
+    /// covered, never drawn through it (seen in the 1.0.6 store screenshots).
+    func testTokenStripCoversTextScrolledUnderIt() {
+        let strip = app.descendants(matching: .any)["token-stats"].firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 10))
+        sleep(1)
+        let band = strip.frame
+        let underneath = app.staticTexts.allElementsBoundByIndex.filter { el in
+            guard let snap = try? el.snapshot(), snap.identifier != "token-stats" else { return false }
+            // Text centred under the band (half-hidden rows at its edge are normal scrolling).
+            return band.contains(CGPoint(x: snap.frame.midX, y: snap.frame.midY))
+        }
+        for el in underneath {
+            XCTAssertFalse(el.isHittable, "'\(el.label)' shows through the token strip")
+        }
+    }
+
 }
 
 private extension XCUIElement {

@@ -388,7 +388,11 @@ private struct TokenStatsStrip: View {
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.stroke))
         .padding(.top, 4)
+        .padding(.bottom, 6)
         .frame(maxWidth: .infinity)
+        // A solid band: the conversation scrolls underneath it instead of showing through.
+        .background(Theme.background)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Tokens used by this session: \(Self.short(session.tokensIn)) in, \(Self.short(session.tokensOut)) out" + (session.cost > 0 ? String(format: ", cost $%.2f", session.cost) : ""))
         .accessibilityIdentifier("token-stats")

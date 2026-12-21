@@ -77,6 +77,11 @@ struct PairView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineSpacing(3)
+            Link(destination: Links.pairingGuide) {
+                Label("How to pair, step by step", systemImage: "questionmark.circle")
+                    .font(.callout.weight(.medium))
+            }
+            .accessibilityIdentifier("pairing-guide")
         }
         .padding(.top, 12)
     }
