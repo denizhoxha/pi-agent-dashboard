@@ -114,3 +114,16 @@ xcrun simctl io booted screenshot ~/Desktop/shot.png
 
 Theme icons: `Resources/Assets.xcassets/AppIcon*.appiconset`. `AppIcon` (Midnight) is the primary icon;
 the others are listed in `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` in `project.yml`.
+
+## Branches, upstream sync & releases
+
+`main` is Pi Mobile (default branch). `develop` is a pure mirror of upstream
+`BlackBeltTechnology/pi-agent-dashboard@develop`. A daily operator run syncs
+upstream, checks the server protocol the app depends on, merges via PR and
+cuts a `mobile-vX.Y.Z` GitHub release:
+
+```bash
+ios/ops/daily.sh
+```
+
+Manual: [ops/README.md](ops/README.md). Local-LLM operator prompt: [ops/QWEN_PROMPT.md](ops/QWEN_PROMPT.md).

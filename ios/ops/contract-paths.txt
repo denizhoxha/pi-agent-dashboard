@@ -1,0 +1,21 @@
+# Upstream files that define what Pi Mobile talks to.
+# A change in any of these makes the verdict at least YELLOW (needs review).
+# One git pathspec per line; '#' lines are ignored.
+
+# WebSocket protocol (message types + payload shapes)
+packages/shared/src/protocol.ts
+packages/shared/src/browser-protocol.ts
+packages/server/src/identity/ws-message-scope.ts
+packages/server/src/pairing/browser-gateway.ts
+
+# Pairing + auth (QR pairing, bearer, ws-ticket)
+packages/shared/src/pairing-knock-client.ts
+packages/shared/src/server-pinning.ts
+packages/shared/src/route-tiers.ts
+packages/server/src/routes/pairing-routes.ts
+packages/server/src/auth/localhost-guard.ts
+packages/server/src/identity/http-road-classification.ts
+
+# REST: /api/sessions, /api/ws-ticket
+packages/server/src/routes/session-routes.ts
+packages/server/src/server.ts
