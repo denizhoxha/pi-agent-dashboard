@@ -180,7 +180,7 @@ struct ConnectionBanner: View {
             }
             Text(state.label).font(.footnote).lineLimit(2)
             Spacer()
-            Button("Retry", action: retry).font(.footnote.weight(.semibold)).tint(Theme.ink)
+            Button("Retry", action: retry).font(.footnote.weight(.semibold)).tint(Theme.accent)
         }
         .padding(12)
         .card(radius: 14, fill: Theme.working.opacity(0.1), stroke: Theme.working.opacity(0.25))

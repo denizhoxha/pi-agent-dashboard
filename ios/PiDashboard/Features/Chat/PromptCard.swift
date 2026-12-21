@@ -28,7 +28,7 @@ struct PromptCard: View {
         .padding(14)
         .card(radius: 20, stroke: Theme.needsYou.opacity(0.45))
         .shadow(color: .black.opacity(0.07), radius: 14, y: 4)
-        .tint(Theme.ink)
+        .tint(Theme.accent)
         .padding(.horizontal, 12)
         .padding(.top, 8)
         .onAppear { input = prompt.defaultValue ?? "" }
@@ -39,7 +39,7 @@ struct PromptCard: View {
         case "confirm":
             HStack {
                 Button("Yes") { onAnswer(PendingPrompt.encode(confirmed: true)) }
-                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.background)
+                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent)
                 Button("No") { onAnswer(PendingPrompt.encode(confirmed: false)) }.buttonStyle(.bordered)
             }
         case "select":
@@ -62,7 +62,7 @@ struct PromptCard: View {
                 Button("Submit") {
                     onAnswer(PendingPrompt.encode(values: prompt.options.filter(picked.contains)))
                 }
-                .buttonStyle(.borderedProminent).foregroundStyle(Theme.background)
+                .buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent)
             }
         case "batch" where !prompt.questions.isEmpty:
             BatchForm(questions: prompt.questions) { answers in
@@ -123,7 +123,7 @@ struct BatchForm: View {
         case "confirm":
             HStack {
                 Button("Yes") { answer(.confirmed(true)) }
-                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.background)
+                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent)
                 Button("No") { answer(.confirmed(false)) }.buttonStyle(.bordered)
             }
         case "select":
@@ -144,7 +144,7 @@ struct BatchForm: View {
                         .toggleStyle(.button)
                 }
                 Button("Next") { answer(.values(q.options.filter(picked.contains))) }
-                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.background)
+                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent)
             }
         default:
             textField(q, prompt: q.placeholder ?? "Your answer")
@@ -180,7 +180,7 @@ struct BatchForm: View {
         HStack {
             Button("Back") { step = questions.count - 1; restore() }.buttonStyle(.bordered)
             Button("Submit") { onSubmit(answers.compactMap { $0 }) }
-                .buttonStyle(.borderedProminent).foregroundStyle(Theme.background)
+                .buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent)
                 .disabled(answers.contains { $0 == nil })
         }
     }

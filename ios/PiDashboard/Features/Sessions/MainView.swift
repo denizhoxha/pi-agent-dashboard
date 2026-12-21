@@ -23,7 +23,7 @@ struct MainView: View {
                     .background(Theme.background.ignoresSafeArea())
             }
         }
-        .tint(Theme.ink)
+        .tint(Theme.accent)
         .onAppear {
             #if DEBUG
             let args = ProcessInfo.processInfo.arguments

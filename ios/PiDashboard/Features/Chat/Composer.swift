@@ -31,7 +31,7 @@ struct Composer: View {
                 .textInputAutocapitalization(text.hasPrefix("/") || text.hasPrefix("!") ? .never : .sentences)
                 .focused(focused)
                 .font(.body)
-                .tint(Theme.ink)
+                .tint(Theme.accent)
                 .padding(.horizontal, 4)
             HStack(spacing: 8) {
                 PhotosPicker(selection: $photoItems, maxSelectionCount: 4, matching: .images) {
@@ -115,18 +115,18 @@ struct Composer: View {
             Button(action: onStop) {
                 Image(systemName: "stop.fill")
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Theme.background)
+                    .foregroundStyle(Theme.onAccent)
                     .frame(width: 36, height: 36)
-                    .background(Theme.ink, in: Circle())
+                    .background(Theme.accent, in: Circle())
             }
             .accessibilityLabel("Stop")
         } else {
             Button(action: onSend) {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Theme.background)
+                    .foregroundStyle(Theme.onAccent)
                     .frame(width: 36, height: 36)
-                    .background(Theme.ink.opacity(canSend ? 1 : 0.22), in: Circle())
+                    .background(Theme.accent.opacity(canSend ? 1 : 0.22), in: Circle())
             }
             .disabled(!canSend)
             .accessibilityLabel("Send")

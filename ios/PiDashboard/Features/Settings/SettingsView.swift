@@ -47,12 +47,19 @@ struct SettingsView: View {
             }
             }
             Section {
+                ThemePicker()
+            } header: {
+                Text("Theme")
+            } footer: {
+                Text("Also changes the app icon on your Home Screen.")
+            }
+            Section {
                 NavigationLink { AboutView() } label: { Label("About Pi Mobile", systemImage: "info.circle") }
             }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background.ignoresSafeArea())
-        .tint(Theme.ink)
+        .tint(Theme.accent)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -63,5 +70,40 @@ struct SettingsView: View {
                 dismiss()
             }
         }
+    }
+}
+
+/// Row of theme swatches; tapping one switches the theme and the app icon.
+struct ThemePicker: View {
+    private let store = ThemeStore.shared
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(AppTheme.allCases) { t in
+                Button { store.select(t) } label: {
+                    VStack(spacing: 6) {
+                        Text("π")
+                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .foregroundStyle(t.palette.onAccent)
+                            .frame(width: 44, height: 44)
+                            .background(t.palette.accent, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(store.theme == t ? t.palette.accent : .clear, lineWidth: 2)
+                                    .padding(-4)
+                            }
+                        Text(t.name)
+                            .font(.caption2.weight(store.theme == t ? .semibold : .regular))
+                            .foregroundStyle(store.theme == t ? Theme.ink : .secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(t.name) theme")
+                .accessibilityAddTraits(store.theme == t ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 8)
     }
 }

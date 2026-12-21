@@ -283,9 +283,9 @@ private struct EmptyConversation: View {
         VStack(spacing: 10) {
             Text("π")
                 .font(.system(size: 26, weight: .bold, design: .rounded))
-                .foregroundStyle(Theme.background)
+                .foregroundStyle(Theme.onAccent)
                 .frame(width: 48, height: 48)
-                .background(Theme.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .accessibilityHidden(true)
             Text("New session").font(.title3.weight(.semibold))
             Text(folder.isEmpty ? "Tell the agent what to do." : "Tell the agent what to do in \(folder).")
@@ -316,7 +316,7 @@ private struct EndedBanner: View {
             } primaryAction: {
                 onResume()
             }
-            .tint(Theme.ink)
+            .tint(Theme.accent)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
