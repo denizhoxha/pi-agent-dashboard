@@ -5,9 +5,11 @@ enum Links {
     static let dashboardHome = URL(string: "https://pi-dashboard.dev")!
     static let desktopLatest = URL(string: "https://github.com/BlackBeltTechnology/pi-agent-dashboard/releases/latest")!
     static let dashboardSource = URL(string: "https://github.com/BlackBeltTechnology/pi-agent-dashboard")!
-    static let appSource = URL(string: "https://github.com/denizhoxha/pi-agent-dashboard/tree/feat/ios-app/ios")!
-    static let privacy = URL(string: "https://github.com/denizhoxha/pi-agent-dashboard/blob/feat/ios-app/ios/AppStore/PRIVACY.md")!
+    static let appSource = URL(string: "https://github.com/denizhoxha/pi-agent-dashboard/tree/main/ios")!
+    static let privacy = URL(string: "https://github.com/denizhoxha/pi-agent-dashboard/blob/main/ios/AppStore/PRIVACY.md")!
     static let support = URL(string: "https://github.com/denizhoxha/pi-agent-dashboard/issues")!
+    /// Step-by-step pairing guide with screenshots of both sides.
+    static let pairingGuide = URL(string: "https://github.com/denizhoxha/pi-agent-dashboard/blob/main/ios/docs/PAIRING.md")!
 }
 
 struct AboutView: View {
