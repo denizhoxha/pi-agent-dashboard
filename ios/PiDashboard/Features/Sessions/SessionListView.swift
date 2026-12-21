@@ -9,7 +9,7 @@ struct SessionListView: View {
     @State private var collapsed: Set<String> = []
 
     var body: some View {
-        let folders = store.folders(showEnded: showEnded, search: search)
+        let folders = store.folders(showEnded: showEnded, search: search, keeping: selection)
         List(selection: $selection) {
             Section {
                 if store.connection.isConnected {

@@ -4,7 +4,10 @@ import SwiftUI
 struct MainView: View {
     @Bindable var store: DashboardStore
     @State private var selection: String?
+    /// Last open session, restored after relaunch (survives force-quit, unlike scene storage).
+    @AppStorage("selectedSession") private var savedSelection: String?
     @State private var showSettings = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
         NavigationSplitView {
@@ -21,6 +24,8 @@ struct MainView: View {
             }
         }
         .tint(Theme.ink)
+        .onAppear { if selection == nil, horizontalSizeClass == .regular { selection = savedSelection } }
+        .onChange(of: selection) { _, id in savedSelection = id }
         .overlay(alignment: .top) {
             if let toast = store.toast {
                 ToastView(toast: toast)

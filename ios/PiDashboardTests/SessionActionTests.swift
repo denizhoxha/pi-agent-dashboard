@@ -83,4 +83,11 @@ final class SessionActionTests: XCTestCase {
         r.apply(seq: 3, event: ev("message_start", ["message": ["role": "user", "content": "again"]]))
         XCTAssertFalse(r.lastTurnFailed)
     }
+
+    func testOpenSessionStaysListedAfterItEnds() {
+        let (store, _) = makeStore()
+        store.handle(["type": "session_added", "session": ["id": "a", "cwd": "/w", "status": "ended"]])
+        XCTAssertTrue(store.folders(showEnded: false, search: "").isEmpty)
+        XCTAssertEqual(store.folders(showEnded: false, search: "", keeping: "a").first?.sessions.map(\.id), ["a"])
+    }
 }

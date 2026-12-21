@@ -64,9 +64,11 @@ final class DashboardStore {
     }
 
     /// Sessions grouped by folder. Folders with live work first, then by recency.
-    func folders(showEnded: Bool, search: String) -> [FolderGroup] {
+    /// `keeping` stays listed even when filters would hide it (the open session).
+    func folders(showEnded: Bool, search: String, keeping: String? = nil) -> [FolderGroup] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
         let visible = sessions.values.filter { s in
+            (s.id == keeping && !s.archived) ||
             !s.hidden && !s.archived && (showEnded || s.isLive || s.unread)
                 && (q.isEmpty || s.displayTitle.lowercased().contains(q) || s.cwd.lowercased().contains(q))
         }

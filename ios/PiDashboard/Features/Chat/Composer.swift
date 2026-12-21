@@ -26,6 +26,9 @@ struct Composer: View {
             if !images.isEmpty { AttachmentStrip(images: $images) }
             TextField(placeholder, text: $text, axis: .vertical)
                 .lineLimit(1...8)
+                // Commands and shell lines must reach the agent exactly as typed.
+                .autocorrectionDisabled(text.hasPrefix("/") || text.hasPrefix("!"))
+                .textInputAutocapitalization(text.hasPrefix("/") || text.hasPrefix("!") ? .never : .sentences)
                 .focused(focused)
                 .font(.body)
                 .tint(Theme.ink)
