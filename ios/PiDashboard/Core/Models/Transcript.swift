@@ -193,3 +193,33 @@ struct RetryState: Hashable, Sendable {
     var nextAttemptAt: Date?
     var reason: String
 }
+
+/// A message waiting in pi's queue: steering (delivered mid-turn) or a follow-up (after the turn).
+struct QueuedMessage: Hashable, Sendable, Identifiable {
+    /// Steering entries carry an id; follow-ups are addressed by position.
+    var steerId: String?
+    var index: Int
+    var text: String
+    var imageCount: Int
+    var id: String { steerId ?? "f\(index)" }
+}
+
+struct SessionQueue: Hashable, Sendable {
+    var steering: [QueuedMessage] = []
+    var followUp: [QueuedMessage] = []
+    var isEmpty: Bool { steering.isEmpty && followUp.isEmpty }
+    var count: Int { steering.count + followUp.count }
+
+    init() {}
+    init(frame: JSONValue) {
+        steering = (frame["steering"]?.array ?? []).enumerated().map { i, e in
+            if let s = e.string { return QueuedMessage(steerId: nil, index: i, text: s, imageCount: 0) }
+            return QueuedMessage(steerId: e["id"]?.string, index: i, text: e["text"]?.string ?? "",
+                                 imageCount: e["imageCount"]?.int ?? 0)
+        }
+        followUp = (frame["followUp"]?.array ?? []).enumerated().map { i, e in
+            QueuedMessage(steerId: nil, index: i, text: e.string ?? e["text"]?.string ?? "",
+                          imageCount: e["imageCount"]?.int ?? 0)
+        }
+    }
+}

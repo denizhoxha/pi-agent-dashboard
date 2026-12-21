@@ -37,6 +37,8 @@ final class DashboardStore {
     /// Raw events per session, kept so backfilled history can be slotted in order.
     private var rawEvents: [String: [Int: JSONValue]] = [:]
     private(set) var loadingEarlier: Set<String> = []
+    /// pi's own message queues per session, as last reported by `queue_update`.
+    private(set) var queues: [String: SessionQueue] = [:]
 
     private var live: LiveConnection?
     private var subscribed: Set<String> = []
@@ -273,6 +275,37 @@ final class DashboardStore {
               "mode": .string(fork ? "fork" : "continue"), "requestId": .string(requestId)])
     }
 
+    // MARK: - Queue
+
+    /// The session's queue: from `queue_update`, or the `pendingQueues` the server keeps on the session.
+    func queue(_ sessionId: String) -> SessionQueue {
+        if let q = queues[sessionId] { return q }
+        if let pending = sessions[sessionId]?.raw["pendingQueues"] { return SessionQueue(frame: pending) }
+        return SessionQueue()
+    }
+
+    func editFollowUp(_ sessionId: String, index: Int, text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return removeFollowUp(sessionId, index: index) }
+        send(["type": "edit_followup_entry", "sessionId": .string(sessionId),
+              "index": .number(Double(index)), "text": .string(trimmed)])
+    }
+    func removeFollowUp(_ sessionId: String, index: Int) {
+        send(["type": "remove_followup_entry", "sessionId": .string(sessionId), "index": .number(Double(index))])
+    }
+    /// Deliver a queued follow-up now, as steering.
+    func promoteFollowUp(_ sessionId: String, index: Int) {
+        send(["type": "promote_followup_entry", "sessionId": .string(sessionId), "index": .number(Double(index))])
+    }
+    func removeSteer(_ sessionId: String, id: String) {
+        send(["type": "remove_steering_entry", "sessionId": .string(sessionId), "id": .string(id)])
+    }
+    func clearQueue(_ sessionId: String) {
+        let q = queue(sessionId)
+        if !q.followUp.isEmpty { send(["type": "clear_followup_entries", "sessionId": .string(sessionId), "indices": "all"]) }
+        if !q.steering.isEmpty { send(["type": "clear_steering_entries", "sessionId": .string(sessionId)]) }
+    }
+
     /// Ask for the most recent chunk of history the server left out.
     func loadEarlier(_ sessionId: String, chunk: Int = 2000) {
         guard let gap = transcripts[sessionId]?.gap, !loadingEarlier.contains(sessionId) else { return }
@@ -340,6 +373,7 @@ final class DashboardStore {
             }
         case "session_updated":
             if let id = frame["sessionId"]?.string, let updates = frame["updates"]?.object {
+                if updates["pendingQueues"] != nil { queues[id] = nil }
                 if var s = sessions[id] { s.merge(updates); sessions[id] = s }
                 else if let s = SessionInfo(json: .object(updates.merging(["id": .string(id)]) { a, _ in a })) {
                     sessions[id] = s
@@ -438,6 +472,8 @@ final class DashboardStore {
                 pendingSpawn = nil
                 toast = Toast(text: frame["message"]?.string ?? "Couldn't start a session.", isError: true)
             }
+        case "queue_update":
+            if let sid = frame["sessionId"]?.string { queues[sid] = SessionQueue(frame: frame) }
         case "notify":
             if let sid = frame["sessionId"]?.string, let text = frame["message"]?.string {
                 var r = transcripts[sid] ?? TranscriptReducer()

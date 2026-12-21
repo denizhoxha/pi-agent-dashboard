@@ -82,6 +82,14 @@ struct ChatView: View {
         .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
+                if !store.queue(sessionId).isEmpty {
+                    QueueLane(queue: store.queue(sessionId),
+                              onEdit: { store.editFollowUp(sessionId, index: $0, text: $1) },
+                              onRemoveFollowUp: { store.removeFollowUp(sessionId, index: $0) },
+                              onSendNow: { store.promoteFollowUp(sessionId, index: $0) },
+                              onCancelSteer: { store.removeSteer(sessionId, id: $0) },
+                              onClear: { store.clearQueue(sessionId) })
+                }
                 if let retry = transcript.retry {
                     RetryBanner(retry: retry)
                 }
