@@ -27,7 +27,7 @@ final class BatchPromptTests: XCTestCase {
         let frame: JSONValue = ["type": "notify", "sessionId": "s", "notifyId": "n1", "message": "Tests failed", "level": "warning"]
         store.handle(frame)
         store.handle(frame)
-        let items = store.transcript("s").items
+        let items = store.transcript("s").timeline
         XCTAssertEqual(items.count, 1)
         guard case .notice(let n) = items[0] else { return XCTFail() }
         XCTAssertEqual(n.kind, .warning)

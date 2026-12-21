@@ -102,4 +102,27 @@ final class TranscriptMarkerTests: XCTestCase {
         r.apply(seq: 3, event: ev("message_start", ["message": ["role": "user", "content": "$ something else"]]))
         XCTAssertEqual(r.items.count, 2)
     }
+
+    func testNotificationsArePlacedByTimeEvenWhenTheyArriveFirst() {
+        let (s, _) = store()
+        // After a reconnect the server re-sends the notify before the history replay.
+        s.handle(["type": "notify", "sessionId": "a", "notifyId": "n1", "message": "templates listed",
+                  "level": "info", "ts": 1_700_000_005_000])
+        func msg(_ text: String, _ ts: Double) -> JSONValue {
+            ["eventType": "message_start", "timestamp": .number(ts),
+             "data": ["message": ["role": "user", "content": .string(text)]]]
+        }
+        s.handle(["type": "event_replay", "sessionId": "a", "events": [
+            ["seq": 1, "event": msg("before", 1_700_000_000_000)],
+            ["seq": 2, "event": msg("after", 1_700_000_009_000)]]])
+        let order = s.transcript("a").timeline.map { item -> String in
+            switch item {
+            case .user(let m): return m.text
+            case .notice(let n): return n.text
+            default: return "?"
+            }
+        }
+        XCTAssertEqual(order, ["before", "templates listed", "after"])
+        XCTAssertEqual(s.transcript("a").items.count, 2, "notifications stay out of the event history")
+    }
 }

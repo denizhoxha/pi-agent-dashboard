@@ -85,4 +85,13 @@ final class ChatRowTests: XCTestCase {
         let more = items + [user("u2"), failed("a4", "boom")]
         XCTAssertEqual(ids(more).suffix(2), ["u2", "a4"])
     }
+
+    func testRetryTargetIsOnlyATrailingError() {
+        let err = ChatItem.notice(Notice(id: "e", kind: .error, text: "Gave up retrying: x"))
+        XCTAssertEqual(ChatRow.retryTarget(ChatRow.build(from: [user("u1"), err], showThinking: true, showTools: true)), "e")
+        XCTAssertNil(ChatRow.retryTarget(ChatRow.build(from: [user("u1"), err, user("u2")], showThinking: true, showTools: true)))
+        XCTAssertNil(ChatRow.retryTarget(ChatRow.build(from: [user("u1"), assistant("a", text: "ok")], showThinking: true, showTools: true)))
+        let warn = ChatItem.notice(Notice(id: "w", kind: .warning, text: "factory: model did not answer"))
+        XCTAssertEqual(ChatRow.retryTarget(ChatRow.build(from: [user("u1"), err, warn], showThinking: true, showTools: true)), "e")
+    }
 }

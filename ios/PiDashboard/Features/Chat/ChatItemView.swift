@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// What the transcript actually draws. Each agent turn is split into the
 /// work it did (thinking, interim notes, tool calls — folded into one
@@ -61,6 +62,20 @@ enum ChatRow: Identifiable, Hashable {
         return collapseErrors(rows)
     }
 
+    /// The error row a Retry button belongs on: the latest row, if it is an error.
+    /// Non-error notices after it (warnings from extensions) don't count.
+    static func retryTarget(_ rows: [ChatRow]) -> String? {
+        for row in rows.reversed() {
+            switch row {
+            case .item(.assistant(let m)) where m.text.isEmpty && m.errorMessage != nil: return row.id
+            case .item(.notice(let n)) where n.kind == .error: return row.id
+            case .item(.notice): continue
+            default: return nil
+            }
+        }
+        return nil
+    }
+
     /// A retry chain produces the same error once per attempt plus a "gave up" notice.
     /// Keep one error per run: the "gave up" notice if there is one, else the latest.
     /// Other notices (warnings, info) don't end a run; anything else does.
@@ -98,24 +113,29 @@ struct ChatRowView: View {
     var live = false
     var loadingEarlier = false
     var onLoadEarlier: () -> Void = {}
+    /// Set on the failed turn's error row: shows a Retry button there.
+    var onRetry: (() -> Void)? = nil
+    /// Long-press "Send again" on the user's own messages.
+    var onSendAgain: ((String) -> Void)? = nil
 
     var body: some View {
         switch row {
         case .activity(_, let steps): ActivityGroupView(steps: steps, live: live, showThinking: showThinking)
-        case .item(.user(let m)): UserBubble(message: m)
-        case .item(.assistant(let m)): AssistantBlock(message: m, showThinking: showThinking)
+        case .item(.user(let m)): UserBubble(message: m, onSendAgain: onSendAgain)
+        case .item(.assistant(let m)): AssistantBlock(message: m, showThinking: showThinking, onRetry: onRetry)
         case .item(.tool(let t)): ActivityGroupView(steps: [.tool(t)], live: live, showThinking: showThinking)
         case .item(.notice(let n)) where n.kind == .gap:
             GapRow(count: Int(n.text) ?? 0, loading: loadingEarlier, onLoad: onLoadEarlier)
         case .item(.notice(let n)) where n.kind == .marker:
             MarkerRow(text: n.text)
-        case .item(.notice(let n)): NoticeRow(notice: n)
+        case .item(.notice(let n)): NoticeRow(notice: n, onRetry: onRetry)
         }
     }
 }
 
 struct NoticeRow: View {
     let notice: Notice
+    var onRetry: (() -> Void)? = nil
 
     var body: some View {
         let (icon, tint): (String, Color) = switch notice.kind {
@@ -125,9 +145,23 @@ struct NoticeRow: View {
         case .info, .marker, .gap: ("info.circle", .secondary)
         }
         let tinted = ![.info, .marker, .gap].contains(notice.kind)
-        Label(notice.text, systemImage: icon)
-            .font(.footnote)
-            .foregroundStyle(tint)
+        HStack(alignment: .center, spacing: 10) {
+            Label(notice.text, systemImage: icon)
+                .font(.footnote)
+                .foregroundStyle(tint)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let onRetry {
+                Button(action: onRetry) {
+                    Label("Retry", systemImage: "arrow.clockwise")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .frame(height: 32)
+                        .foregroundStyle(Theme.background)
+                        .background(Theme.ink, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -138,6 +172,7 @@ struct NoticeRow: View {
 
 struct UserBubble: View {
     let message: UserMessage
+    var onSendAgain: ((String) -> Void)? = nil
 
     var body: some View {
         HStack {
@@ -155,6 +190,12 @@ struct UserBubble: View {
             .padding(.horizontal, 15)
             .padding(.vertical, 10)
             .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contextMenu {
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+                if let onSendAgain, !message.text.isEmpty {
+                    Button("Send again", systemImage: "arrow.clockwise") { onSendAgain(message.text) }
+                }
+            }
         }
         .padding(.top, 6)
     }
@@ -163,6 +204,7 @@ struct UserBubble: View {
 struct AssistantBlock: View {
     let message: AssistantMessage
     let showThinking: Bool
+    var onRetry: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -173,7 +215,7 @@ struct AssistantBlock: View {
                 MarkdownText(text: message.text)
             }
             if let err = message.errorMessage {
-                NoticeRow(notice: Notice(id: message.id + "-err", kind: .error, text: err))
+                NoticeRow(notice: Notice(id: message.id + "-err", kind: .error, text: err), onRetry: onRetry)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
