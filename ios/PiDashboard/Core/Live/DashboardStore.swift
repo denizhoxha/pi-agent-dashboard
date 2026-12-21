@@ -40,6 +40,19 @@ final class DashboardStore {
     /// pi's own message queues per session, as last reported by `queue_update`.
     private(set) var queues: [String: SessionQueue] = [:]
     private var processLists: [String: [AgentProcess]] = [:]
+    /// Chat view options shared with the web dashboard (nil until the server has any).
+    private(set) var globalDisplayPrefs: DisplayPrefs?
+    /// Extension event groups the server knows (for the view options list).
+    private(set) var eventGroups: [DisplayPrefs.EventGroup] = DisplayPrefs.defaultEventGroups
+    /// Folders pinned in the sidebar, and named workspaces grouping folders.
+    private(set) var pinnedDirs: [String] = []
+    private(set) var workspaces: [Workspace] = []
+
+    struct Workspace: Identifiable, Hashable {
+        let id: String
+        var name: String
+        var folders: [String]
+    }
 
     private var live: LiveConnection?
     private var subscribed: Set<String> = []
@@ -77,7 +90,11 @@ final class DashboardStore {
             !s.hidden && !s.archived && (showEnded || s.isLive || s.unread)
                 && (q.isEmpty || s.displayTitle.lowercased().contains(q) || s.cwd.lowercased().contains(q))
         }
-        let grouped = Dictionary(grouping: visible, by: \.cwd)
+        var grouped = Dictionary(grouping: visible, by: \.cwd)
+        // Pinned / workspace folders show even with nothing running, so you can start one.
+        if q.isEmpty {
+            for dir in pinnedDirs + workspaces.flatMap(\.folders) where grouped[dir] == nil { grouped[dir] = [] }
+        }
         return grouped.map { cwd, list in
             FolderGroup(cwd: cwd, sessions: list.sorted(by: Self.sessionOrder))
         }.sorted { a, b in
@@ -176,6 +193,7 @@ final class DashboardStore {
             for id in subscribed { sendSubscribe(id) }
             if let v = viewing { send(["type": "session_view", "sessionId": .string(v)]) }
             send(["type": "request_models"])
+            Task { await refreshDisplayPrefs() }
         case .failed(let msg):
             lastError = msg
             scheduleRetry()
@@ -397,6 +415,127 @@ final class DashboardStore {
               "fromSeq": .number(Double(from)), "toSeq": .number(Double(to))])
     }
 
+    // MARK: - Display prefs (shared with the web dashboard)
+
+    func displayPrefs(_ sessionId: String?) -> DisplayPrefs {
+        let base = globalDisplayPrefs ?? .standard
+        guard let id = sessionId else { return base }
+        return base.merged(with: sessions[id]?.raw["displayPrefsOverride"])
+    }
+
+    func displayOverride(_ sessionId: String) -> JSONValue? {
+        guard let o = sessions[sessionId]?.raw["displayPrefsOverride"], o.object?.isEmpty == false else { return nil }
+        return o
+    }
+
+    /// Change one option for one session (sent as the whole sparse override, like the web menu).
+    func setSessionDisplayPref(_ sessionId: String, key: String, sub: String? = nil, to value: JSONValue) {
+        let next = DisplayPrefs.override(displayOverride(sessionId), setting: key, sub: sub, to: value)
+        if var s = sessions[sessionId] { s.merge(["displayPrefsOverride": next]); sessions[sessionId] = s }
+        send(["type": "setSessionDisplayPrefs", "sessionId": .string(sessionId), "override": next])
+    }
+
+    func resetSessionDisplayPrefs(_ sessionId: String) {
+        if var s = sessions[sessionId] { s.merge(["displayPrefsOverride": .null]); sessions[sessionId] = s }
+        send(["type": "setSessionDisplayPrefs", "sessionId": .string(sessionId), "override": .null])
+    }
+
+    /// Write global prefs (the server broadcasts `display_prefs_updated` to every client).
+    @discardableResult
+    func setGlobalDisplayPrefs(_ patch: JSONValue) async -> Bool {
+        guard let client = live?.activeClient else { return false }
+        do {
+            let r = try await client.patch("/api/preferences/display", body: patch)
+            if let p = DisplayPrefs(json: r["displayPrefs"]) { globalDisplayPrefs = p }
+            return true
+        } catch {
+            toast = Toast(text: "Couldn't save the display options.", isError: true)
+            return false
+        }
+    }
+
+    func setGlobalDisplayPref(key: String, sub: String? = nil, to value: JSONValue) {
+        let patch = DisplayPrefs.override(nil, setting: key, sub: sub, to: value)
+        globalDisplayPrefs = (globalDisplayPrefs ?? .standard).merged(with: patch)
+        Task { await setGlobalDisplayPrefs(patch) }
+    }
+
+    /// "Set as global": this session's effective options become everyone's, then the override goes.
+    func makeSessionDisplayPrefsGlobal(_ sessionId: String) async {
+        if await setGlobalDisplayPrefs(displayPrefs(sessionId).json) { resetSessionDisplayPrefs(sessionId) }
+    }
+
+    func refreshDisplayPrefs() async {
+        guard let client = live?.activeClient else { return }
+        if let r = try? await client.get("/api/preferences/display"), let p = DisplayPrefs(json: r["displayPrefs"]) {
+            globalDisplayPrefs = p
+        }
+        if let r = try? await client.get("/api/custom-event-groups"), let list = r["groups"]?.array, !list.isEmpty {
+            eventGroups = list.compactMap { g in
+                guard let id = g["id"]?.string else { return nil }
+                return .init(id: id, label: g["label"]?.string ?? id, isOn: g["default"]?.bool ?? true)
+            }
+        }
+    }
+
+    // MARK: - Folders & workspaces
+
+    /// Pin folders (and optionally file them in a workspace), like the web "Add Folder".
+    func addFolders(_ paths: [String], workspaceId: String?, trust: Bool) {
+        for path in paths where !pinnedDirs.contains(path) {
+            var m: JSONValue = ["type": "pin_directory", "path": .string(path)]
+            if trust { m = DisplayPrefs.override(m, setting: "piTrust", to: true) }
+            send(m)
+            pinnedDirs.append(path)
+        }
+        guard let workspaceId else { return }
+        for path in paths {
+            var m: JSONValue = ["type": "add_folder_to_workspace", "id": .string(workspaceId), "path": .string(path)]
+            if trust { m = DisplayPrefs.override(m, setting: "piTrust", to: true) }
+            send(m)
+        }
+    }
+
+    func unpinFolder(_ path: String) {
+        pinnedDirs.removeAll { $0 == path }
+        send(["type": "unpin_directory", "path": .string(path)])
+    }
+
+    func createWorkspace(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...80).contains(trimmed.count) else { return }
+        send(["type": "create_workspace", "name": .string(trimmed)])
+    }
+
+    /// One level of the server's folder tree for the folder picker (`GET /api/browse`).
+    func browse(_ path: String?, query: String = "") async throws -> BrowseResult {
+        guard let client = live?.activeClient else { throw URLError(.notConnectedToInternet) }
+        var items = [URLQueryItem(name: "detect", value: "1")]
+        if let path { items.append(URLQueryItem(name: "path", value: path)) }
+        if !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
+        var c = URLComponents(); c.path = "/api/browse"; c.queryItems = items
+        // APIClient already unwraps `{success, data}` and throws on `success: false`.
+        let r = try await client.get(c.string ?? "/api/browse")
+        guard r["current"]?.string != nil else { throw BrowseError(message: "Couldn't list that folder.") }
+        return BrowseResult(json: r)
+    }
+
+    struct BrowseError: LocalizedError { let message: String; var errorDescription: String? { message } }
+    struct BrowseResult {
+        struct Entry: Identifiable, Hashable { let name: String; let path: String; let isGit: Bool; var id: String { path } }
+        let current: String
+        let parent: String?
+        let entries: [Entry]
+        init(json: JSONValue) {
+            current = json["current"]?.string ?? ""
+            parent = json["parent"]?.string
+            entries = (json["entries"]?.array ?? []).compactMap { e in
+                guard let path = e["path"]?.string, e["isFile"]?.bool != true else { return nil }
+                return Entry(name: e["name"]?.string ?? path, path: path, isGit: e["isGit"]?.bool ?? false)
+            }
+        }
+    }
+
     func archive(_ sessionId: String) { send(["type": "archive_session", "sessionId": .string(sessionId)]) }
     func retry(_ sessionId: String) { send(["type": "retry_session", "sessionId": .string(sessionId)]) }
     /// Let the current turn finish, then stop instead of starting queued work.
@@ -558,6 +697,18 @@ final class DashboardStore {
                           isError: !ok)
         case "retry_session_error", "archive_session_error":
             toast = Toast(text: frame["error"]?.string ?? "That didn't work.", isError: true)
+        case "display_prefs_updated":
+            if let p = DisplayPrefs(json: frame["prefs"]) { globalDisplayPrefs = p }
+        case "pinned_dirs_updated":
+            pinnedDirs = frame["paths"]?.array?.compactMap(\.string) ?? []
+        case "workspaces_updated":
+            workspaces = (frame["workspaces"]?.array ?? []).compactMap { w in
+                guard let id = w["id"]?.string else { return nil }
+                return Workspace(id: id, name: w["name"]?.string ?? "Workspace",
+                                 folders: w["folders"]?.array?.compactMap(\.string) ?? [])
+            }
+        case "folder_refused":
+            toast = Toast(text: "The server doesn't allow that folder.", isError: true)
         case "spawn_error":
             pendingSpawn = nil
             toast = Toast(text: frame["message"]?.string ?? frame["error"]?.string ?? "Couldn't start a session.",

@@ -11,8 +11,7 @@ struct ChatView: View {
     @State private var confirmAbort = false
     @State private var confirmKill = false
     @State private var confirmEnd = false
-    @AppStorage("showThinking") private var showThinking = true
-    @AppStorage("showTools") private var showTools = true
+    @State private var showViewOptions = false
     @FocusState private var composerFocused: Bool
     @State private var loadTimedOut = false
     @State private var images: [PromptImage] = []
@@ -25,7 +24,8 @@ struct ChatView: View {
     private var isWorking: Bool { session?.status == .streaming || transcript.retry != nil }
 
     var body: some View {
-        let rows = ChatRow.build(from: transcript.timeline, showThinking: showThinking, showTools: showTools)
+        let prefs = store.displayPrefs(sessionId)
+        let rows = ChatRow.build(from: transcript.timeline, prefs: prefs, cwd: session?.cwd)
         let retryRow = isWorking ? nil : ChatRow.retryTarget(rows)
         ScrollViewReader { proxy in
             ScrollView {
@@ -40,7 +40,7 @@ struct ChatView: View {
                         }
                     }
                     ForEach(rows) { row in
-                        ChatRowView(row: row, showThinking: showThinking,
+                        ChatRowView(row: row, showThinking: prefs.bool("reasoning"),
                                     live: isWorking && row.id == rows.last?.id,
                                     loadingEarlier: store.loadingEarlier.contains(sessionId),
                                     onLoadEarlier: { store.loadEarlier(sessionId) },
@@ -64,6 +64,7 @@ struct ChatView: View {
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             }
+            .environment(\.displayPrefs, prefs)
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
             .onChange(of: transcript.items.last) { _, _ in
@@ -90,6 +91,11 @@ struct ChatView: View {
             .animation(.snappy(duration: 0.2), value: followBottom)
         }
         .background(Theme.background.ignoresSafeArea())
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if prefs.bool("tokenStatsBar"), let s = session, s.tokensIn + s.tokensOut > 0 {
+                TokenStatsStrip(session: s)
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 if let query = ComposerQuery.parse(draft) {
@@ -157,13 +163,17 @@ struct ChatView: View {
                     HStack(spacing: 5) {
                         Circle().fill(statusColor).frame(width: 6, height: 6)
                         Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        if store.displayPrefs(sessionId).bool("contextUsageBar"), let f = session?.contextFraction {
+                            ContextRing(fraction: f).frame(width: 9, height: 9)
+                            Text("\(Int(f * 100))%").font(.caption2.monospacedDigit())
+                                .foregroundStyle(ContextRing.tier(f) == 2 ? Theme.danger : .secondary)
+                        }
                     }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Toggle("Show thinking", systemImage: "sparkle", isOn: $showThinking)
-                    Toggle("Show tool calls", systemImage: "square.stack.3d.up", isOn: $showTools)
+                    Button("View options…", systemImage: "slider.horizontal.3") { showViewOptions = true }
                     Button("Rename…", systemImage: "pencil") {
                         newName = session?.name ?? ""
                         renaming = true
@@ -185,6 +195,9 @@ struct ChatView: View {
                     Image(systemName: "ellipsis")
                 }
             }
+        }
+        .sheet(isPresented: $showViewOptions) {
+            NavigationStack { DisplayPrefsView(store: store, sessionId: sessionId) }
         }
         .sheet(isPresented: $showProcesses) {
             ProcessesView(processes: store.processes(sessionId)) { store.killProcess(sessionId, pgid: $0.pgid) }
@@ -272,7 +285,6 @@ struct ChatView: View {
         } else {
             parts.append(s.status == .streaming ? (s.currentTool.map { "Running \($0)" } ?? "Thinking") : s.status.label)
         }
-        if let f = s.contextFraction { parts.append("\(Int(f * 100))% context") }
         return parts.joined(separator: " · ")
     }
 }
@@ -325,5 +337,32 @@ private struct EndedBanner: View {
         .card(radius: 16)
         .padding(.horizontal, 12)
         .padding(.top, 6)
+    }
+}
+
+/// "Token stats bar": tokens in / out and cost for the session.
+private struct TokenStatsStrip: View {
+    let session: SessionInfo
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Label(Self.short(session.tokensIn), systemImage: "arrow.up").help("Tokens in")
+            Label(Self.short(session.tokensOut), systemImage: "arrow.down").help("Tokens out")
+            if session.cost > 0 { Text(String(format: "$%.2f", session.cost)) }
+        }
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(.secondary)
+        .labelStyle(.titleAndIcon)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.stroke))
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    static func short(_ n: Double) -> String {
+        n >= 1_000_000 ? String(format: "%.1fM", n / 1_000_000) : n >= 1000 ? String(format: "%.1fk", n / 1000) : "\(Int(n))"
     }
 }
