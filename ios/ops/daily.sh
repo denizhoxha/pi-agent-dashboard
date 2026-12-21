@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # The whole daily run in one command.
-#   ios/ops/daily.sh            fresh run: sync → assess → (PR → merge → release)
+#   ios/ops/daily.sh            fresh run: sync → assess → (PR → merge → release → TestFlight)
 #   ios/ops/daily.sh --resume   after writing out/assessment.md for a YELLOW verdict
 # Final line is one of:
 #   RESULT: NOTHING_TO_DO      upstream had nothing new — done for today
 #   RESULT: NEEDS_ASSESSMENT   YELLOW — review out/report.md, write out/assessment.md, rerun with --resume
 #   RESULT: BLOCKED <url>      RED or BREAKING — draft PR opened, tell the owner, stop
-#   RESULT: RELEASED <tag>     merged and released — done for today
+#   RESULT: RELEASED <tag> <tester-link>   merged, released, on TestFlight — done for today
+#   (Production / App Store is never automatic: the owner runs 07-production.sh --submit.)
 #   RESULT: ERROR              a step failed — read the ERROR line above it
 set -uo pipefail
 REPO="$(git rev-parse --show-toplevel)" || { echo "RESULT: ERROR"; exit 1; }
 if [ -z "${PI_OPS_STABLE:-}" ]; then   # run from a stable copy (steps switch branches)
   src="$(cd "$(dirname "$0")" && pwd)"; bin="${TMPDIR:-/tmp}/pi-mobile-ops/bin"
-  rm -rf "$bin"; mkdir -p "$bin"; cp "$src"/*.sh "$src"/*.txt "$bin"/
+  rm -rf "$bin"; mkdir -p "$bin"; cp "$src"/*.sh "$src"/*.txt "$src"/*.mjs "$bin"/
   PI_OPS_STABLE=1 exec bash "$bin/daily.sh" "$@"
 fi
 export PI_OPS_STABLE=1
@@ -46,4 +47,8 @@ case "$LAST" in
 esac
 step 04-merge.sh;   [ "$LAST" = MERGED ] || fail
 step 05-release.sh
-case "$LAST" in RELEASED*) finish "$LAST" ;; NOTHING_TO_RELEASE) finish NOTHING_TO_DO ;; *) fail ;; esac
+case "$LAST" in RELEASED*) TAG="${LAST#RELEASED }" ;; NOTHING_TO_RELEASE) finish NOTHING_TO_DO ;; *) fail ;; esac
+[ "${PI_TESTFLIGHT:-1}" = 0 ] && finish "RELEASED $TAG (TestFlight skipped)"
+step 06-testflight.sh; [ "$LAST" = TESTFLIGHT_READY ] || fail
+LINK="$(grep -E '^TESTFLIGHT_PUBLIC_LINK=' "$REPO/ios/ops/out/links.env" | cut -d= -f2-)"
+finish "RELEASED $TAG $LINK"

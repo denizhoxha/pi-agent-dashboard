@@ -121,5 +121,11 @@ say "Publishing GitHub release $TAG"
 gh release create "$TAG" "$ZIP" --repo "$FORK" --target "$(git rev-parse HEAD)" \
   --title "PiGo ${VER}" --notes-file "$NOTES" --latest >/dev/null
 git fetch -q --tags origin
+{
+  echo "RELEASE_TAG=$TAG"
+  echo "RELEASE_VERSION=$VER"
+  echo "RELEASE_BUILD=$NEW_BUILD"
+  echo "RELEASE_UPLOADED=$([ "${PI_TESTFLIGHT:-1}" != 0 ] && echo yes || echo no)"
+} >"$RELEASE_ENV"
 say "https://github.com/$FORK/releases/tag/$TAG"
 result "RELEASED $TAG"

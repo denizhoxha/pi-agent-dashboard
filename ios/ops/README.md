@@ -30,6 +30,23 @@ Upstream has no `ios/` folder, so a sync never touches app code. The only risk i
 3. Log in: `gh auth login`. You need push rights to `denizhoxha/pi-agent-dashboard`.
 4. In Xcode, open Settings, then Accounts, and sign in with the Apple account of team `986M64XB5H`. Releases upload to TestFlight with it.
 5. At least one iPhone simulator must be installed. To choose one, set `PI_SIM="iPhone 18 Pro"`.
+6. **App Store Connect API key.** Steps 06 and 07 and `asc.mjs` use it.
+   1. Go to [App Store Connect](https://appstoreconnect.apple.com/access/integrations/api), then Users and Access, then Integrations, then Team Keys. Generate a key named `pigo-release` with the **App Manager** role.
+   2. Download `AuthKey_<KEYID>.p8`. Apple lets you download it only once. Move it to `~/.appstoreconnect/private_keys/`.
+   3. Create `~/.appstoreconnect/pigo.env`. It stays outside the repo and is never committed:
+      ```bash
+      ASC_KEY_ID=ABC123XYZ9            # "Key ID" column
+      ASC_ISSUER_ID=69a6de7e-...        # "Issuer ID" above the key list
+      ASC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_ABC123XYZ9.p8
+      REVIEW_CONTACT_FIRST=Deniz        # App Review + TestFlight contact
+      REVIEW_CONTACT_LAST=Hoxha
+      REVIEW_CONTACT_EMAIL=you@example.com
+      REVIEW_CONTACT_PHONE=+43...
+      ```
+   4. Check it with `node ios/ops/asc.mjs check`. It should print `APP_NAME=PiGo Mobile` and `RESULT: OK`.
+7. **Two things Apple only lets you set on its website** (once, before the first App Store submission):
+   - **App Privacy:** PiGo Mobile, then App Privacy, then Get Started. Answer "No, we do not collect data from this app", then Publish.
+   - **EU trader status:** Business, then Agreements, then Digital Services Act. Declare yourself a non-trader for a free hobby app, or a trader.
 
 The scripts add the `upstream` git remote on their own.
 
@@ -44,7 +61,7 @@ The last line it prints tells you what to do:
 | Last line | Meaning | What to do |
 |---|---|---|
 | `RESULT: NOTHING_TO_DO` | Upstream has nothing new, or nothing new to release | Done for today |
-| `RESULT: RELEASED mobile-vX.Y.Z` | Synced, merged and released | Done for today |
+| `RESULT: RELEASED mobile-vX.Y.Z <link>` | Synced, merged, released and on TestFlight. `<link>` is the public tester link. | Done for today. Share the link if you want. |
 | `RESULT: NEEDS_ASSESSMENT` | YELLOW: upstream changed a contract file | Review it (next section), then run `ios/ops/daily.sh --resume` |
 | `RESULT: BLOCKED <pr-url>` | RED, or you judged it BREAKING | Stop. A draft PR shows why. The app must be fixed first (see "When it is RED"). |
 | `RESULT: ERROR` | A step failed | Read the `ERROR:` line above it and use the troubleshooting table |
@@ -104,13 +121,41 @@ Each script is safe to run on its own. Each ends with a `RESULT:` line, and they
 | 2 | `ios/ops/02-assess.sh`: token check, contract diff, trial merge, tests | `GREEN`, `YELLOW`, `RED` |
 | 3 | `ios/ops/03-open-pr.sh`: open the sync PR and close older ones | `PR_READY`, `PR_BLOCKED` |
 | 4 | `ios/ops/04-merge.sh`: merge the ready PR with a **merge commit** | `MERGED` |
-| 5 | `ios/ops/05-release.sh [patch\|minor\|major]`: bump, test, build, publish | `RELEASED <tag>`, `NOTHING_TO_RELEASE` |
+| 5 | `ios/ops/05-release.sh [patch\|minor\|major]`: bump, test, build, upload to TestFlight, publish the GitHub release | `RELEASED <tag>`, `NOTHING_TO_RELEASE` |
+| 6 | `ios/ops/06-testflight.sh [--version V --build N]`: wait for Apple's processing, set what-to-test, give the build to the internal and external groups, submit the beta review, put the tester link on the GitHub release | `TESTFLIGHT_READY` |
+| 7 | `ios/ops/07-production.sh [--submit] [--version V --build N]`: **owner only.** Push the store text, screenshots, price (Free), availability, age rating and review notes, attach the build, and with `--submit` send it to App Review | `PRODUCTION_STAGED`, `SUBMITTED` |
 
 Notes:
 - **Why a merge commit and not squash:** squashing would drop upstream's history. Every later sync would then conflict on the same files.
 - **Release versions:** a release bumps the patch number by default. The first release ships the current `MARKETING_VERSION` as it is.
 - **What a release includes:** tag `mobile-vX.Y.Z`, notes (the upstream base and the latest desktop release), the asset `PiMobile-X.Y.Z-simulator.zip`, and a **TestFlight upload** of the same build. Testers' iPhones and iPads update from TestFlight once Apple finishes processing, usually in about 10 minutes. Set `PI_TESTFLIGHT=0` to skip the upload.
 - **App feature releases:** to release app work without an upstream sync, run `ios/ops/05-release.sh minor` by itself.
+
+## From testing to production
+
+```mermaid
+flowchart LR
+  R["05-release.sh<br/>build + upload"] --> T["06-testflight.sh"]
+  T --> I["Internal group 'My devices'<br/>installs at once"]
+  T --> E["External group 'Beta testers'<br/>public link after beta review"]
+  E -- "owner: looks good" --> P["07-production.sh --submit"]
+  P --> A["App Review"] --> S["App Store<br/>auto-release on approval"]
+```
+
+| Who | How they get PiGo |
+|---|---|
+| You, on your iPhone or iPad | Install **TestFlight** from the App Store and sign in with the developer Apple ID. Every new build appears there automatically. |
+| Friends and testers | Send them the **public link** (`TESTFLIGHT_PUBLIC_LINK` in `ios/ops/out/links.env`, also on each GitHub release). It works once Apple approves the first beta build, usually within a day. Later builds are usually approved at once. |
+| Everyone | `07-production.sh --submit`. After App Review approves it, the app is live at `APP_STORE_LINK`. |
+
+To promote the latest release, run:
+```bash
+ios/ops/07-production.sh            # stage everything and review it in App Store Connect (optional)
+ios/ops/07-production.sh --submit   # send it to App Review
+```
+`node ios/ops/asc.mjs status` shows every build, the review states and the tester links.
+
+When the UI changes, retake the store screenshots with `ios/ops/screenshots.sh`. It uses the demo, the Midnight theme and the 6.9" iPhone and 13" iPad simulators. Check the PNGs and commit them in a PR. Step 07 uploads whatever is committed, and skips the upload when nothing changed.
 
 ## Troubleshooting
 
@@ -123,6 +168,10 @@ Notes:
 | `PR #N is not mergeable` | `main` moved, or there are conflicts. Run `ios/ops/daily.sh` again from the start. |
 | `tests failed` / `release build failed` | Read the log file it names in `ios/ops/out/` |
 | `gh is not logged in` | Run `gh auth login` |
+| `no …/pigo.env` / `ASC_KEY_ID … not set` / `API key file not found` | Do one-time setup step 6 |
+| `build … still PROCESSING after 3600s` | Apple is slow. Run `06-testflight.sh` again later. It continues where it stopped. |
+| `App Store submission refused: …` | Read Apple's reason. It's usually a one-time web item (setup step 7) or a missing screenshot size. |
+| `version … is WAITING_FOR_REVIEW` | A version is already in review. Wait, or remove it from review in App Store Connect. |
 | `TestFlight upload failed` | Open `ios/ops/out/upload.log`. Usually Xcode is not signed in (Xcode, then Settings, then Accounts), or the build number was already used. |
 | `no iPhone simulator installed` | Xcode, then Settings, then Components, then install an iOS simulator |
 
@@ -133,6 +182,10 @@ Notes:
 | `daily.sh` | Runs steps 1 to 5 with the stop rules above |
 | `01-sync.sh` … `05-release.sh` | The individual steps |
 | `lib.sh` | Shared settings: fork, upstream, branch names, simulator, test runner |
+| `06-testflight.sh`, `07-production.sh` | Testers, then the App Store |
+| `asc.mjs` | App Store Connect API client used by 06 and 07: `check`, `status`, `wait-build`, `testflight`, `production` |
+| `screenshots.sh` | Retakes the App Store screenshots from the demo |
+| `../AppStore/metadata.json` | Store and TestFlight text: name, description, keywords, URLs, review notes |
 | `contract-paths.txt` | Upstream files that define the app's protocol. A change in one makes the verdict YELLOW. |
 | `QWEN_PROMPT.md` | Prompt that turns a local LLM into the daily operator |
 | `out/` | Per-run output, git-ignored: `report.md`, `assessment.md`, `contract.diff`, `tokens.txt` and logs |
