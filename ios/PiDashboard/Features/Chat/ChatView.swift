@@ -36,7 +36,9 @@ struct ChatView: View {
                     }
                     ForEach(rows) { row in
                         ChatRowView(row: row, showThinking: showThinking,
-                                    live: isWorking && row.id == rows.last?.id)
+                                    live: isWorking && row.id == rows.last?.id,
+                                    loadingEarlier: store.loadingEarlier.contains(sessionId),
+                                    onLoadEarlier: { store.loadEarlier(sessionId) })
                             .id(row.id)
                     }
                     if isWorking {
@@ -80,6 +82,9 @@ struct ChatView: View {
         .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
+                if let retry = transcript.retry {
+                    RetryBanner(retry: retry)
+                }
                 if session?.status == .ended {
                     EndedBanner { store.resume(sessionId) } onFork: { store.resume(sessionId, fork: true) }
                 }

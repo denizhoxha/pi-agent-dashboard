@@ -11,9 +11,15 @@ struct TranscriptReducer: Sendable {
     private(set) var items: [ChatItem] = []
     private(set) var lastSeq: Int = 0
     private(set) var stats = SessionStats()
+    /// Set while pi waits between automatic retries.
+    private(set) var retry: RetryState?
+    /// Events the server left out between `headMaxSeq` and `tailMinSeq`.
+    var gap: (headMaxSeq: Int, tailMinSeq: Int, count: Int)?
 
     private var indexById: [String: Int] = [:]
     private var openAssistantId: String?
+    /// Row of a slash command still waiting for its final status, by command.
+    private var openCommand: [String: String] = [:]
     /// Assistant row closed early because its tool call was announced before
     /// the message ended; later snapshots of that message still belong to it.
     private var toolClosedAssistantId: String?
@@ -43,11 +49,23 @@ struct TranscriptReducer: Sendable {
         self = TranscriptReducer()
     }
 
+    /// Rebuild from raw events (used after older history is backfilled into the gap).
+    static func rebuild(from events: [(seq: Int, event: JSONValue)],
+                        gap: (headMaxSeq: Int, tailMinSeq: Int, count: Int)?) -> TranscriptReducer {
+        var r = TranscriptReducer()
+        r.gap = gap
+        for e in events.sorted(by: { $0.seq < $1.seq }) { r.apply(seq: e.seq, event: e.event) }
+        return r
+    }
+
     /// Apply one event. Returns false when it was a duplicate (seq already seen).
     @discardableResult
     mutating func apply(seq: Int?, event: JSONValue) -> Bool {
         if let seq {
             if seq <= lastSeq { return false }
+            if let gap, gap.count > 0, lastSeq <= gap.headMaxSeq, seq >= gap.tailMinSeq, indexById["gap"] == nil {
+                append(.notice(Notice(id: "gap", kind: .gap, text: String(gap.count))))
+            }
             lastSeq = seq
         }
         guard let type = event["eventType"]?.string else { return true }
@@ -122,6 +140,8 @@ struct TranscriptReducer: Sendable {
                 }
                 items[i] = .tool(t)
             }
+        case "agent_start":
+            retry = nil
         case "agent_end":
             closeAssistant()
             toolClosedAssistantId = nil
@@ -138,7 +158,45 @@ struct TranscriptReducer: Sendable {
                 if let w = cu["contextWindow"]?.double ?? cu["window"]?.double { stats.contextWindow = w }
             }
         case "session_compact":
-            append(.notice(Notice(id: nextId("n"), kind: .info, text: "Context compacted")))
+            let reason: String? = switch data["reason"]?.string {
+            case "threshold": "context was nearly full"
+            case "overflow": "context overflowed"
+            case "manual": "requested"
+            default: nil
+            }
+            settleCommand("/compact", with: Notice(id: nextId("n"), kind: .marker,
+                                                   text: reason.map { "Context compacted · \($0)" } ?? "Context compacted"))
+        case "session_compact_failed":
+            let msg = data["errorMessage"]?.string ?? "Compaction failed"
+            settleCommand("/compact", with: Notice(id: nextId("n"), kind: .warning, text: msg))
+        case "command_feedback":
+            guard let command = data["command"]?.string else { break }
+            let status = data["status"]?.string ?? ""
+            let message = data["message"]?.string
+            let (kind, text): (Notice.Kind, String) = switch status {
+            case "started", "deferred": (.info, "Running \(command)…")
+            case "error": (.error, message.map { "\(command) failed: \($0)" } ?? "\(command) failed")
+            default: (.success, message.map { "\(command): \($0)" } ?? "\(command) done")
+            }
+            if let id = openCommand[command], let idx = indexById[id] {
+                items[idx] = .notice(Notice(id: id, kind: kind, text: text))
+            } else {
+                let id = nextId("cmd")
+                append(.notice(Notice(id: id, kind: kind, text: text)))
+                openCommand[command] = id
+            }
+            if status != "started" && status != "deferred" { openCommand[command] = nil }
+        case "auto_retry_start", "auto_retry_waiting":
+            retry = RetryState(
+                attempt: data["attempt"]?.int ?? 1,
+                maxAttempts: data["maxAttempts"]?.int ?? 0,
+                nextAttemptAt: data["nextAttemptAt"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) },
+                reason: data["errorMessage"]?.string ?? "Provider error")
+        case "auto_retry_end":
+            retry = nil
+            if data["success"]?.bool == false, let err = data["finalError"]?.string, !err.isEmpty {
+                append(.notice(Notice(id: nextId("n"), kind: .error, text: "Gave up retrying: \(err)")))
+            }
         default:
             break
         }
@@ -253,6 +311,15 @@ struct TranscriptReducer: Sendable {
     }
 
     // MARK: - Helpers
+
+    /// Replace a still-running slash command's row with its outcome (or append it).
+    private mutating func settleCommand(_ command: String, with notice: Notice) {
+        if let id = openCommand.removeValue(forKey: command), let idx = indexById[id] {
+            items[idx] = .notice(Notice(id: id, kind: notice.kind, text: notice.text))
+        } else {
+            append(.notice(notice))
+        }
+    }
 
     private mutating func append(_ item: ChatItem) {
         indexById[item.id] = items.count

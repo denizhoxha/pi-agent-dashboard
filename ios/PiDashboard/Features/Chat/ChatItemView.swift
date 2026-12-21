@@ -65,6 +65,8 @@ struct ChatRowView: View {
     let row: ChatRow
     let showThinking: Bool
     var live = false
+    var loadingEarlier = false
+    var onLoadEarlier: () -> Void = {}
 
     var body: some View {
         switch row {
@@ -72,6 +74,10 @@ struct ChatRowView: View {
         case .item(.user(let m)): UserBubble(message: m)
         case .item(.assistant(let m)): AssistantBlock(message: m, showThinking: showThinking)
         case .item(.tool(let t)): ActivityGroupView(steps: [.tool(t)], live: live, showThinking: showThinking)
+        case .item(.notice(let n)) where n.kind == .gap:
+            GapRow(count: Int(n.text) ?? 0, loading: loadingEarlier, onLoad: onLoadEarlier)
+        case .item(.notice(let n)) where n.kind == .marker:
+            MarkerRow(text: n.text)
         case .item(.notice(let n)): NoticeRow(notice: n)
         }
     }
@@ -85,9 +91,9 @@ struct NoticeRow: View {
         case .error: ("exclamationmark.octagon.fill", Theme.danger)
         case .warning: ("exclamationmark.triangle.fill", Theme.working)
         case .success: ("checkmark.circle.fill", Theme.ok)
-        case .info: ("info.circle", .secondary)
+        case .info, .marker, .gap: ("info.circle", .secondary)
         }
-        let tinted = notice.kind != .info
+        let tinted = ![.info, .marker, .gap].contains(notice.kind)
         Label(notice.text, systemImage: icon)
             .font(.footnote)
             .foregroundStyle(tint)
@@ -473,5 +479,78 @@ struct WorkingIndicator: View {
         }
         .padding(.vertical, 4)
         .onAppear { withAnimation(.easeInOut(duration: 0.8).repeatForever()) { on = true } }
+    }
+}
+
+/// Centred divider, e.g. "Context compacted".
+struct MarkerRow: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Theme.stroke).frame(height: 1)
+            Label(text, systemImage: "arrow.down.right.and.arrow.up.left")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+            Rectangle().fill(Theme.stroke).frame(height: 1)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// Older history the server didn't send, with a way to fetch it.
+struct GapRow: View {
+    let count: Int
+    let loading: Bool
+    let onLoad: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Theme.stroke).frame(height: 1)
+            Button(action: onLoad) {
+                HStack(spacing: 6) {
+                    if loading { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.up") }
+                    Text("\(count.formatted()) earlier events · Load")
+                }
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(Theme.sunken, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(loading)
+            .fixedSize()
+            Rectangle().fill(Theme.stroke).frame(height: 1)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// Above the composer while pi waits to retry a failed provider call.
+struct RetryBanner: View {
+    let retry: RetryState
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            ProgressView().controlSize(.small).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(retry.maxAttempts > 0 ? "Retrying (\(retry.attempt)/\(retry.maxAttempts))" : "Retrying")
+                    if let at = retry.nextAttemptAt, at > .now {
+                        Text("in")
+                        Text(at, style: .timer).monospacedDigit()
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+                Text(retry.reason).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .card(radius: 16, fill: Theme.working.opacity(0.08), stroke: Theme.working.opacity(0.25))
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
     }
 }
