@@ -283,3 +283,24 @@ enum ComposerQuery: Equatable {
         }
     }
 }
+
+/// A process the agent left running (dev server, watcher, background job).
+struct AgentProcess: Hashable, Sendable, Identifiable {
+    var pid: Int
+    var pgid: Int
+    var command: String
+    var elapsedMs: Double
+    var label: String?
+    var kind: String?
+    var id: Int { pid }
+
+    init?(json: JSONValue) {
+        guard let pid = json["pid"]?.int, let command = json["command"]?.string else { return nil }
+        self.pid = pid
+        pgid = json["pgid"]?.int ?? pid
+        self.command = command
+        elapsedMs = json["elapsedMs"]?.double ?? 0
+        label = json["label"]?.string
+        kind = json["kind"]?.string
+    }
+}

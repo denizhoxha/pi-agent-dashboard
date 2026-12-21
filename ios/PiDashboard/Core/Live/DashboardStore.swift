@@ -39,6 +39,7 @@ final class DashboardStore {
     private(set) var loadingEarlier: Set<String> = []
     /// pi's own message queues per session, as last reported by `queue_update`.
     private(set) var queues: [String: SessionQueue] = [:]
+    private var processLists: [String: [AgentProcess]] = [:]
 
     private var live: LiveConnection?
     private var subscribed: Set<String> = []
@@ -304,6 +305,18 @@ final class DashboardStore {
               "mode": .string(fork ? "fork" : "continue"), "requestId": .string(requestId)])
     }
 
+    // MARK: - Processes
+
+    func processes(_ sessionId: String) -> [AgentProcess] {
+        if let list = processLists[sessionId] { return list }
+        return sessions[sessionId]?.raw["processes"]?.array?.compactMap(AgentProcess.init(json:)) ?? []
+    }
+
+    /// Stop one process group the agent started.
+    func killProcess(_ sessionId: String, pgid: Int) {
+        send(["type": "kill_process", "sessionId": .string(sessionId), "pgid": .number(Double(pgid))])
+    }
+
     // MARK: - Queue
 
     /// The session's queue: from `queue_update`, or the `pendingQueues` the server keeps on the session.
@@ -403,6 +416,7 @@ final class DashboardStore {
         case "session_updated":
             if let id = frame["sessionId"]?.string, let updates = frame["updates"]?.object {
                 if updates["pendingQueues"] != nil { queues[id] = nil }
+                if updates["processes"] != nil { processLists[id] = nil }
                 if var s = sessions[id] { s.merge(updates); sessions[id] = s }
                 else if let s = SessionInfo(json: .object(updates.merging(["id": .string(id)]) { a, _ in a })) {
                     sessions[id] = s
@@ -500,6 +514,10 @@ final class DashboardStore {
             if frame["success"]?.bool == false {
                 pendingSpawn = nil
                 toast = Toast(text: frame["message"]?.string ?? "Couldn't start a session.", isError: true)
+            }
+        case "process_list_update":
+            if let sid = frame["sessionId"]?.string {
+                processLists[sid] = frame["processes"]?.array?.compactMap(AgentProcess.init(json:)) ?? []
             }
         case "commands_list":
             if let sid = frame["sessionId"]?.string {
