@@ -95,7 +95,8 @@ struct ChatView: View {
                     QueueLane(queue: store.queue(sessionId),
                               onEdit: { store.editFollowUp(sessionId, index: $0, text: $1) },
                               onRemoveFollowUp: { store.removeFollowUp(sessionId, index: $0) },
-                              onSendNow: { store.promoteFollowUp(sessionId, index: $0) },
+                              onSendNow: { store.sendFollowUpNow(sessionId, entry: $0) },
+                              onMoveToTop: { store.promoteFollowUp(sessionId, index: $0) },
                               onCancelSteer: { store.removeSteer(sessionId, id: $0) },
                               onClear: { store.clearQueue(sessionId) })
                 }

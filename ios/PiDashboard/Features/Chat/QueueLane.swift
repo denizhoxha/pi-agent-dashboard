@@ -6,7 +6,8 @@ struct QueueLane: View {
     let queue: SessionQueue
     let onEdit: (Int, String) -> Void
     let onRemoveFollowUp: (Int) -> Void
-    let onSendNow: (Int) -> Void
+    let onSendNow: (QueuedMessage) -> Void
+    let onMoveToTop: (Int) -> Void
     let onCancelSteer: (String) -> Void
     let onClear: () -> Void
     @State private var expanded = true
@@ -44,7 +45,12 @@ struct QueueLane: View {
                     divider
                     row(m, badge: "Next") {
                         Button("Edit…", systemImage: "pencil") { draft = m.text; editing = m }
-                        Button("Send now", systemImage: "arrow.turn.down.right") { onSendNow(m.index) }
+                        if m.imageCount == 0 {
+                            Button("Send now", systemImage: "arrow.turn.down.right") { onSendNow(m) }
+                        }
+                        if m.index > 0 {
+                            Button("Move to top", systemImage: "arrow.up.to.line") { onMoveToTop(m.index) }
+                        }
                         Button("Remove", systemImage: "trash", role: .destructive) { onRemoveFollowUp(m.index) }
                     }
                 }

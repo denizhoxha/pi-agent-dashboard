@@ -43,4 +43,16 @@ final class QueueTests: XCTestCase {
             "followUp": [], "steering": []]]])
         XCTAssertTrue(store.queue("s").isEmpty)
     }
+
+    func testSendNowRemovesTheEntryAndSteersItsText() {
+        let store = DashboardStore(profile: ServerProfile(id: "x", label: "p", urls: [], pinnedPublicKey: "",
+                                                          pairedAt: .now, lastURL: nil))
+        var sent: [JSONValue] = []
+        store.outbox = { sent.append($0) }
+        store.sendFollowUpNow("s", entry: QueuedMessage(steerId: nil, index: 2, text: "do it now", imageCount: 0))
+        XCTAssertEqual(sent.map { $0["type"]?.string }, ["remove_followup_entry", "send_prompt"])
+        XCTAssertEqual(sent[0]["index"]?.int, 2)
+        XCTAssertEqual(sent[1]["delivery"]?.string, "steer")
+        XCTAssertEqual(sent[1]["text"]?.string, "do it now")
+    }
 }
