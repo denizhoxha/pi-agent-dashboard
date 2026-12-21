@@ -80,6 +80,10 @@ struct ToolImage: Hashable, Sendable {
 struct Notice: Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         case error, info, warning, success
+        /// Centred divider (e.g. context compacted).
+        case marker
+        /// Older history the server left out; `text` holds the count.
+        case gap
         init(level: String?) {
             switch level {
             case "error": self = .error
@@ -180,4 +184,12 @@ enum BatchAnswer: Hashable, Sendable {
         case .values(let v): v.isEmpty ? "None" : v.joined(separator: ", ")
         }
     }
+}
+
+/// The agent is waiting to retry after a provider error.
+struct RetryState: Hashable, Sendable {
+    var attempt: Int
+    var maxAttempts: Int
+    var nextAttemptAt: Date?
+    var reason: String
 }

@@ -34,6 +34,9 @@ final class DashboardStore {
     private(set) var spawnedSessionId: String?
     private var pendingSpawn: (requestId: String, cwd: String)?
     private var pendingResume: String?
+    /// Raw events per session, kept so backfilled history can be slotted in order.
+    private var rawEvents: [String: [Int: JSONValue]] = [:]
+    private(set) var loadingEarlier: Set<String> = []
 
     private var live: LiveConnection?
     private var subscribed: Set<String> = []
@@ -270,6 +273,16 @@ final class DashboardStore {
               "mode": .string(fork ? "fork" : "continue"), "requestId": .string(requestId)])
     }
 
+    /// Ask for the most recent chunk of history the server left out.
+    func loadEarlier(_ sessionId: String, chunk: Int = 2000) {
+        guard let gap = transcripts[sessionId]?.gap, !loadingEarlier.contains(sessionId) else { return }
+        loadingEarlier.insert(sessionId)
+        let to = gap.tailMinSeq - 1
+        let from = max(gap.headMaxSeq + 1, to - chunk + 1)
+        send(["type": "history_backfill", "sessionId": .string(sessionId),
+              "fromSeq": .number(Double(from)), "toSeq": .number(Double(to))])
+    }
+
     func archive(_ sessionId: String) { send(["type": "archive_session", "sessionId": .string(sessionId)]) }
     func retry(_ sessionId: String) { send(["type": "retry_session", "sessionId": .string(sessionId)]) }
     /// Let the current turn finish, then stop instead of starting queued work.
@@ -340,18 +353,45 @@ final class DashboardStore {
         case "session_archived":
             if let id = frame["sessionId"]?.string { sessions[id] = nil }
         case "session_state_reset":
-            if let id = frame["sessionId"]?.string { transcripts[id] = TranscriptReducer() }
+            if let id = frame["sessionId"]?.string {
+                transcripts[id] = TranscriptReducer()
+                rawEvents[id] = nil
+            }
+        case "history_window":
+            if let id = frame["sessionId"]?.string, let head = frame["headMaxSeq"]?.int,
+               let tail = frame["tailMinSeq"]?.int, let count = frame["gapCount"]?.int {
+                var r = transcripts[id] ?? TranscriptReducer()
+                r.gap = count > 0 ? (head, tail, count) : nil
+                transcripts[id] = r
+            }
+        case "history_backfill_result":
+            guard let id = frame["sessionId"]?.string else { return }
+            loadingEarlier.remove(id)
+            for e in frame["events"]?.array ?? [] {
+                if let seq = e["seq"]?.int, let ev = e["event"] { rawEvents[id, default: [:]][seq] = ev }
+            }
+            var gap = transcripts[id]?.gap
+            if let g = gap, let from = frame["servedFrom"]?.int {
+                let remaining = frame["remainingGapCount"]?.int ?? 0
+                gap = remaining > 0 ? (g.headMaxSeq, min(g.tailMinSeq, from), remaining) : nil
+            }
+            let events = (rawEvents[id] ?? [:]).map { (seq: $0.key, event: $0.value) }
+            transcripts[id] = TranscriptReducer.rebuild(from: events, gap: gap)
         case "event":
             guard let id = frame["sessionId"]?.string, let ev = frame["event"] else { return }
             var r = transcripts[id] ?? TranscriptReducer()
             r.apply(seq: frame["seq"]?.int, event: ev)
             transcripts[id] = r
+            if let seq = frame["seq"]?.int { rawEvents[id, default: [:]][seq] = ev }
             replayed.insert(id)
         case "event_replay":
             guard let id = frame["sessionId"]?.string else { return }
             var r = transcripts[id] ?? TranscriptReducer()
             for e in frame["events"]?.array ?? [] {
-                if let ev = e["event"] { r.apply(seq: e["seq"]?.int, event: ev) }
+                if let ev = e["event"] {
+                    r.apply(seq: e["seq"]?.int, event: ev)
+                    if let seq = e["seq"]?.int { rawEvents[id, default: [:]][seq] = ev }
+                }
             }
             transcripts[id] = r
             replayed.insert(id)
