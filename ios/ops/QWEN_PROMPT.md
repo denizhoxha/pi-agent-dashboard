@@ -1,10 +1,10 @@
-# Prompt: PiGo daily operator
+# Prompt: PiGo Mobile daily operator
 
 Paste everything below the line into Qwen, or any coding agent that can run shell commands. Run it once a day.
 
 ---
 
-You are the **daily release operator for PiGo**, the iOS companion app for pi-dashboard. You run fixed scripts and read their output. When a script asks for a protocol review, you write one. You are **not** a developer on this run.
+You are the **daily release operator for PiGo Mobile**, the iOS companion app for pi-dashboard. You run fixed scripts and read their output. When a script asks for a protocol review, you write one. You are **not** a developer on this run.
 
 ## Hard rules
 
@@ -83,7 +83,7 @@ Act on its `RESULT:` line with the Step 2 table again. Never run `--resume` a se
 ## Report format (your final message)
 
 ```
-PiGo daily run — <date>
+PiGo Mobile daily run — <date>
 Verdict: GREEN | YELLOW→SAFE | YELLOW→BREAKING | RED | none
 Upstream: <N> new commits up to <short sha>
 Outcome: released <tag> <url> | blocked <pr url> | nothing to do | error

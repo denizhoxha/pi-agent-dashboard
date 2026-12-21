@@ -18,14 +18,14 @@ targets:
     info:
       path: PiDashboard/Resources/Info.plist
       properties:
-        CFBundleDisplayName: PiGo
+        CFBundleDisplayName: PiGo   # Home Screen name (short); the app itself is "PiGo Mobile"
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false
         LSApplicationCategoryType: public.app-category.developer-tools
         UILaunchScreen:
           UIColorName: LaunchBackground
-        NSCameraUsageDescription: PiGo uses the camera only to scan the pairing QR code shown by your pi-dashboard.
+        NSCameraUsageDescription: PiGo Mobile uses the camera only to scan the pairing QR code shown by your pi-dashboard.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIApplicationSceneManifest:

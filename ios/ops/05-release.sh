@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 5 — cut a PiGo release from main.
+# Step 5 — cut a PiGo Mobile release from main.
 #   ios/ops/05-release.sh [patch|minor|major]   (default: patch)
 # Bumps MARKETING_VERSION + build number in ios/project.yml via a PR, runs the
 # tests, builds a simulator .app, uploads to TestFlight (PI_TESTFLIGHT=0 skips),
@@ -37,7 +37,7 @@ else
 fi
 TAG="${TAG_PREFIX}${VER}"
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && die "tag $TAG already exists"
-say "Releasing PiGo $VER (build $NEW_BUILD) — previous: ${LAST_TAG:-none}"
+say "Releasing PiGo Mobile $VER (build $NEW_BUILD) — previous: ${LAST_TAG:-none}"
 
 if [ "$VER" != "$CUR" ]; then
   RB="release/${TAG}"
@@ -64,12 +64,12 @@ rm -f "$ZIP"; ditto -c -k --keepParent "$APP" "$ZIP"
 if [ "$VER" != "$CUR" ]; then
   say "Merging version bump via PR"
   git add "$YML"
-  git commit -q -m "chore(release): PiGo ${VER} (build ${NEW_BUILD})" \
+  git commit -q -m "chore(release): PiGo Mobile ${VER} (build ${NEW_BUILD})" \
     -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   git push -q --force -u origin "$RB"
-  printf 'Bump PiGo to %s (build %s). Opened by ios/ops/05-release.sh.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' "$VER" "$NEW_BUILD" >"$OUT/release-pr.md"
+  printf 'Bump PiGo Mobile to %s (build %s). Opened by ios/ops/05-release.sh.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' "$VER" "$NEW_BUILD" >"$OUT/release-pr.md"
   gh pr create --repo "$FORK" --base "$APP_BRANCH" --head "$RB" \
-    --title "chore(release): PiGo ${VER}" --body-file "$OUT/release-pr.md" >/dev/null
+    --title "chore(release): PiGo Mobile ${VER}" --body-file "$OUT/release-pr.md" >/dev/null
   gh pr merge "$RB" --repo "$FORK" --squash --delete-branch >/dev/null
   git checkout -q "$APP_BRANCH"
   git pull -q --ff-only origin "$APP_BRANCH"
@@ -79,7 +79,7 @@ fi
 TESTFLIGHT="skipped (PI_TESTFLIGHT=0)"
 if [ "${PI_TESTFLIGHT:-1}" != 0 ]; then
   say "Archiving and uploading build $NEW_BUILD to TestFlight"
-  ARCHIVE="$WORK/PiGo.xcarchive"; rm -rf "$ARCHIVE" "$WORK/upload"
+  ARCHIVE="$WORK/PiGo Mobile.xcarchive"; rm -rf "$ARCHIVE" "$WORK/upload"
   ( cd ios && xcodebuild archive -project PiDashboard.xcodeproj -scheme PiDashboard \
       -configuration Release -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \
       -derivedDataPath "$WORK/DerivedData-archive" -allowProvisioningUpdates ) >"$OUT/archive.log" 2>&1 \
@@ -106,7 +106,7 @@ NOTES="$OUT/release-notes.md"
 HANDWRITTEN="ios/AppStore/release-notes/${VER}.md"   # optional polished notes for this version
 {
   if [ -f "$HANDWRITTEN" ]; then cat "$HANDWRITTEN"; echo; echo "---"; echo; fi
-  echo "**PiGo ${VER}** (build ${NEW_BUILD}) — iPhone & iPad companion for [pi-dashboard](https://github.com/${UPSTREAM_REPO})."
+  echo "**PiGo Mobile ${VER}** (build ${NEW_BUILD}) — iPhone & iPad companion for [pi-dashboard](https://github.com/${UPSTREAM_REPO})."
   echo
   echo "- Built on upstream \`${UPSTREAM_BRANCH}\` ${UP_BASE:0:9}"
   echo "- Tested against desktop release: [${DESKTOP}](https://github.com/${UPSTREAM_REPO}/releases/tag/${DESKTOP})"
@@ -123,7 +123,7 @@ HANDWRITTEN="ios/AppStore/release-notes/${VER}.md"   # optional polished notes f
 
 say "Publishing GitHub release $TAG"
 gh release create "$TAG" "$ZIP" --repo "$FORK" --target "$(git rev-parse HEAD)" \
-  --title "PiGo ${VER}" --notes-file "$NOTES" --latest >/dev/null
+  --title "PiGo Mobile ${VER}" --notes-file "$NOTES" --latest >/dev/null
 git fetch -q --tags origin
 {
   echo "RELEASE_TAG=$TAG"

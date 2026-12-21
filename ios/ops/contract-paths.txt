@@ -1,4 +1,4 @@
-# Upstream files that define what PiGo talks to.
+# Upstream files that define what PiGo Mobile talks to.
 # A change in any of these makes the verdict at least YELLOW (needs review).
 # One git pathspec per line; '#' lines are ignored.
 

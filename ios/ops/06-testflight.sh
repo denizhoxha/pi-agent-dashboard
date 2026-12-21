@@ -17,10 +17,10 @@ NOTES="$OUT/whats-new.txt"
 if [ -f "$OUT/release-notes.md" ]; then
   sed -n '/^## Changes/,$p' "$OUT/release-notes.md" | tail -n +2 | head -c 3500 >"$NOTES"
 fi
-[ -s "$NOTES" ] || echo "PiGo $RV (build $RB)" >"$NOTES"
+[ -s "$NOTES" ] || echo "PiGo Mobile $RV (build $RB)" >"$NOTES"
 
 LINKS="$OUT/links.env"; : >"$LINKS"
-say "TestFlight for PiGo $RV (build $RB)"
+say "TestFlight for PiGo Mobile $RV (build $RB)"
 ASC_OUT="$LINKS" node "$BIN/asc.mjs" testflight --version "$RV" --build "$RB" --notes "$NOTES" \
   | tee "$OUT/testflight.log" | grep -q '^RESULT: TESTFLIGHT_READY' \
   || { cat "$OUT/testflight.log" >&2; die "TestFlight step failed — see ios/ops/out/testflight.log"; }

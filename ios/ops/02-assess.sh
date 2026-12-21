@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 2 — decide whether the new upstream commits can break PiGo.
+# Step 2 — decide whether the new upstream commits can break PiGo Mobile.
 # Writes ios/ops/out/report.md and sets VERDICT in state.env.
 # RESULT: GREEN | YELLOW | RED | UP_TO_DATE | ERROR
 #   GREEN  — no contract file changed, merge is clean, app tests pass

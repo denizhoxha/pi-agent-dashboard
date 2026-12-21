@@ -1,16 +1,16 @@
-# PiGo — Privacy Policy
+# PiGo Mobile — Privacy Policy
 
 _Last updated: 21 December 2026_
 
-PiGo is a free companion app for [pi-dashboard](https://pi-dashboard.dev), the open-source dashboard for pi coding-agent sessions. This policy explains what happens to your data when you use it.
+PiGo Mobile is a free companion app for [pi-dashboard](https://pi-dashboard.dev), the open-source dashboard for pi coding-agent sessions. This policy explains what happens to your data when you use it.
 
 ## Summary
 
-PiGo does not collect, sell or share any data with the developer or with third parties. It has no accounts, no analytics, no advertising and no tracking.
+PiGo Mobile does not collect, sell or share any data with the developer or with third parties. It has no accounts, no analytics, no advertising and no tracking.
 
 ## What the app talks to
 
-PiGo connects only to the pi-dashboard servers that **you** pair it with. These are servers you run yourself or have access to. All traffic goes directly between your device and that server over encrypted HTTPS / WSS connections. Nothing is routed through the developer.
+PiGo Mobile connects only to the pi-dashboard servers that **you** pair it with. These are servers you run yourself or have access to. All traffic goes directly between your device and that server over encrypted HTTPS / WSS connections. Nothing is routed through the developer.
 
 The content you see in the app comes from your own server. This includes session transcripts, tool output, file paths and images. It is held in memory while the app runs and is not stored by the developer.
 
@@ -28,7 +28,7 @@ Deleting the app removes all of this from your device.
 
 ## Children
 
-PiGo is a developer tool and is not directed at children.
+PiGo Mobile is a developer tool and is not directed at children.
 
 ## Changes
 

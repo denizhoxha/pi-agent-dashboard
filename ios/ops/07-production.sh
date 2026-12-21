@@ -23,7 +23,7 @@ fi
 [ -s "$WN" ] || echo "Bug fixes and improvements." >"$WN"
 
 LINKS="$OUT/links.env"; touch "$LINKS"
-say "App Store: PiGo $RV (build $RB)${SUBMIT[*]:+ — submitting for review}"
+say "App Store: PiGo Mobile $RV (build $RB)${SUBMIT[*]:+ — submitting for review}"
 ASC_OUT="$LINKS" node "$BIN/asc.mjs" production --version "$RV" --build "$RB" --whats-new "$WN" ${SUBMIT[@]+"${SUBMIT[@]}"} \
   | tee "$OUT/production.log" | grep -qE '^RESULT: (PRODUCTION_STAGED|SUBMITTED)' \
   || { cat "$OUT/production.log" >&2; die "production step failed — see ios/ops/out/production.log"; }
