@@ -368,9 +368,28 @@ final class DashboardStore {
         if !q.steering.isEmpty { send(["type": "clear_steering_entries", "sessionId": .string(sessionId)]) }
     }
 
-    /// Ask for the most recent chunk of history the server left out.
+    /// What one "Load earlier" press is waiting for: the turn count it started from,
+    /// visible items so far, and pages fetched (the server caps each page, and most raw
+    /// events are streaming deltas, so a single page can add nothing visible).
+    private var earlierGoal: [String: (users: Int, items: Int, pages: Int, chunk: Int)] = [:]
+    static let earlierMaxPages = 40
+    static let earlierMinNewItems = 20
+
+    /// Load older history until an earlier turn starts (its user message arrives),
+    /// enough new rows appear, the gap closes, or the page cap is hit.
     func loadEarlier(_ sessionId: String, chunk: Int = 2000) {
-        guard let gap = transcripts[sessionId]?.gap, !loadingEarlier.contains(sessionId) else { return }
+        guard transcripts[sessionId]?.gap != nil, !loadingEarlier.contains(sessionId) else { return }
+        let items = transcripts[sessionId]?.items ?? []
+        earlierGoal[sessionId] = (Self.userCount(items), items.count, 0, chunk)
+        requestEarlierPage(sessionId, chunk: chunk)
+    }
+
+    private static func userCount(_ items: [ChatItem]) -> Int {
+        items.reduce(0) { n, item in if case .user = item { return n + 1 }; return n }
+    }
+
+    private func requestEarlierPage(_ sessionId: String, chunk: Int) {
+        guard let gap = transcripts[sessionId]?.gap else { return }
         loadingEarlier.insert(sessionId)
         let to = gap.tailMinSeq - 1
         let from = max(gap.headMaxSeq + 1, to - chunk + 1)
@@ -476,6 +495,17 @@ final class DashboardStore {
             var rebuilt = TranscriptReducer.rebuild(from: events, gap: gap)
             rebuilt.notifies = transcripts[id]?.notifies ?? []
             transcripts[id] = rebuilt
+            if var goal = earlierGoal[id] {
+                goal.pages += 1
+                let reachedTurn = Self.userCount(rebuilt.items) > goal.users
+                let enoughRows = rebuilt.items.count - goal.items >= Self.earlierMinNewItems
+                if rebuilt.gap != nil, !reachedTurn, !enoughRows, goal.pages < Self.earlierMaxPages {
+                    earlierGoal[id] = goal
+                    requestEarlierPage(id, chunk: goal.chunk)
+                } else {
+                    earlierGoal[id] = nil
+                }
+            }
         case "event":
             guard let id = frame["sessionId"]?.string, let ev = frame["event"] else { return }
             var r = transcripts[id] ?? TranscriptReducer()

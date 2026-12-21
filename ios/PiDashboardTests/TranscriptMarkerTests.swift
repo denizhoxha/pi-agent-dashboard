@@ -76,6 +76,33 @@ final class TranscriptMarkerTests: XCTestCase {
         XCTAssertFalse(ids.contains("gap"))
     }
 
+    /// The server caps each backfill page, and most raw events are streaming deltas,
+    /// so one page can add almost nothing visible. Load keeps paging until an earlier
+    /// turn start (a user message) arrives, the gap closes, or a page cap is hit.
+    func testLoadEarlierKeepsPagingUntilAnEarlierTurnStarts() {
+        let (s, sent) = store()
+        s.handle(["type": "history_window", "sessionId": "a", "headMaxSeq": 1, "tailMinSeq": 100,
+                  "gapCount": 98, "oldestGapSeq": 2, "windowShape": "head-tail"])
+        s.handle(["type": "event_replay", "sessionId": "a", "events": [
+            ["seq": 1, "event": user("first")], ["seq": 100, "event": user("latest")]]])
+        s.loadEarlier("a", chunk: 10)
+        XCTAssertEqual(sent().count, 1)
+
+        // A page of tool work only: nothing that starts a turn → ask for the next page.
+        s.handle(["type": "history_backfill_result", "sessionId": "a", "servedFrom": 95, "servedTo": 99,
+                  "remainingGapCount": 93, "events": [["seq": 96, "event": ev("tool_execution_start", [
+                      "toolCallId": "t1", "toolName": "bash", "args": ["command": "ls"]])]]])
+        XCTAssertEqual(sent().count, 2)
+        XCTAssertEqual(sent().last?["toSeq"]?.int, 94)
+        XCTAssertTrue(s.loadingEarlier.contains("a"))
+
+        // The page that brings the turn's user message ends the load.
+        s.handle(["type": "history_backfill_result", "sessionId": "a", "servedFrom": 85, "servedTo": 94,
+                  "remainingGapCount": 83, "events": [["seq": 90, "event": user("middle")]]])
+        XCTAssertEqual(sent().count, 2)
+        XCTAssertFalse(s.loadingEarlier.contains("a"))
+    }
+
     func testSlashCommandFeedbackUpdatesOneRowAndCompactionFailureWarns() {
         var r = TranscriptReducer()
         r.apply(seq: 1, event: ev("command_feedback", ["command": "/compact", "status": "started"]))

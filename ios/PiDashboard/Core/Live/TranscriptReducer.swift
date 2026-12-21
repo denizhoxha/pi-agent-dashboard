@@ -130,6 +130,8 @@ struct TranscriptReducer: Sendable {
                 t.name = name
                 if t.args == nil { t.args = args }
                 if t.startedAt == nil { t.startedAt = ts }
+                // A row made from the message's toolCall block is now actually executing.
+                if t.durationMs == nil, t.output.isEmpty { t.running = true }
             } create: {
                 ToolCall(id: id, name: name, args: args, output: "", isError: false, running: true,
                          durationMs: nil, startedAt: ts)
@@ -306,7 +308,19 @@ struct TranscriptReducer: Sendable {
                                                    timestamp: timestamp)))
                 openAssistantId = id
             }
-            if final { openAssistantId = nil }
+            if final {
+                openAssistantId = nil
+                // Compacted history has no tool events: the calls live in the message.
+                for block in content?.array ?? [] where block["type"]?.string == "toolCall" {
+                    guard let callId = block["id"]?.string, !callId.isEmpty else { continue }
+                    let name = block["name"]?.string ?? "tool"
+                    let args = block["arguments"] ?? block["input"]
+                    upsertTool(id: callId) { t in if t.args == nil { t.args = args } } create: {
+                        ToolCall(id: callId, name: name, args: args, output: "", isError: false, running: false,
+                                 durationMs: nil, startedAt: timestamp)
+                    }
+                }
+            }
         case "toolResult":
             // The result as the model sees it. Also the only copy when the
             // `tool_execution_end` event was too large to send.

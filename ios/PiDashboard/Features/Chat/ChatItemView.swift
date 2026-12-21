@@ -18,6 +18,9 @@ enum ChatRow: Identifiable, Hashable {
     static func build(from items: [ChatItem], showThinking: Bool, showTools: Bool) -> [ChatRow] {
         var rows: [ChatRow] = []
         var turn: [ChatItem] = []
+        // A turn's group is named after the row that opens it (user message, notice or
+        // the history gap), so loading earlier steps doesn't make it a new row.
+        var anchor = "start"
 
         func hasContent(_ m: AssistantMessage) -> Bool { !m.text.isEmpty || m.errorMessage != nil }
         func flushTurn() {
@@ -37,8 +40,8 @@ enum ChatRow: Identifiable, Hashable {
                 default: false
                 }
             }
-            if let first = steps.first {
-                rows.append(.activity(id: "activity-" + first.id, steps: Array(steps)))
+            if !steps.isEmpty {
+                rows.append(.activity(id: "activity-" + anchor, steps: Array(steps)))
             }
             if let finalIndex {
                 rows.append(contentsOf: turn[finalIndex...].filter { item in
@@ -53,6 +56,7 @@ enum ChatRow: Identifiable, Hashable {
             switch item {
             case .user, .notice:
                 flushTurn()
+                anchor = item.id
                 rows.append(.item(item))
             default:
                 turn.append(item)
@@ -278,10 +282,37 @@ struct ActivityGroupView: View {
             return nil
         }
     }
+    /// One row per tool call; consecutive notes share one row.
+    enum Segment: Identifiable {
+        case tool(ToolCall)
+        case notes([AssistantMessage])
+        var id: String {
+            switch self {
+            case .tool(let t): "tool-" + t.id
+            case .notes(let n): "notes-" + (n.first?.id ?? "")
+            }
+        }
+    }
+
+    static func segments(_ steps: [ChatItem]) -> [Segment] {
+        var out: [Segment] = []
+        for step in steps {
+            switch step {
+            case .tool(let t): out.append(.tool(t))
+            case .assistant(let m):
+                if case .notes(let prev)? = out.last { out[out.count - 1] = .notes(prev + [m]) }
+                else { out.append(.notes([m])) }
+            default: break
+            }
+        }
+        return out
+    }
+
     private var collapsible: Bool { steps.count > 3 || tools.count != steps.count }
-    private var visible: [ChatItem] {
-        if !collapsible || expanded { return steps }
-        return live ? Array(steps.suffix(3)) : []
+    private var visible: [Segment] {
+        let all = Self.segments(steps)
+        if !collapsible || expanded { return all }
+        return live ? Array(all.suffix(3)) : []
     }
 
     var body: some View {
@@ -292,9 +323,9 @@ struct ActivityGroupView: View {
                 } label: { header }
                 .buttonStyle(.plain)
             }
-            ForEach(Array(visible.enumerated()), id: \.element.id) { index, step in
+            ForEach(Array(visible.enumerated()), id: \.element.id) { index, segment in
                 if index > 0 || collapsible { Rectangle().fill(Theme.stroke).frame(height: 1) }
-                stepView(step)
+                segmentView(segment)
             }
         }
         .card(radius: 14)
@@ -305,8 +336,8 @@ struct ActivityGroupView: View {
         }
     }
 
-    @ViewBuilder private func stepView(_ step: ChatItem) -> some View {
-        switch step {
+    @ViewBuilder private func segmentView(_ segment: Segment) -> some View {
+        switch segment {
         case .tool(let call):
             Button { detailId = call.id } label: {
                 VStack(alignment: .leading, spacing: 0) {
@@ -331,19 +362,19 @@ struct ActivityGroupView: View {
                 }
             }
             .buttonStyle(.plain)
-        case .assistant(let m):
+        case .notes(let notes):
             VStack(alignment: .leading, spacing: 8) {
-                if !m.text.isEmpty { MarkdownText(text: m.text).font(.subheadline) }
-                if let err = m.errorMessage {
-                    Label(err, systemImage: "exclamationmark.circle.fill")
-                        .font(.footnote).foregroundStyle(Theme.danger)
+                ForEach(notes, id: \.id) { m in
+                    if !m.text.isEmpty { MarkdownText(text: m.text).font(.subheadline) }
+                    if let err = m.errorMessage {
+                        Label(err, systemImage: "exclamationmark.circle.fill")
+                            .font(.footnote).foregroundStyle(Theme.danger)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 11)
-        default:
-            EmptyView()
         }
     }
 
@@ -586,7 +617,7 @@ struct GapRow: View {
             Button(action: onLoad) {
                 HStack(spacing: 6) {
                     if loading { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.up") }
-                    Text("\(count.formatted()) earlier events · Load")
+                    Text("Load earlier messages")
                 }
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 12)

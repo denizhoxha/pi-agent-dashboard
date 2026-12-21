@@ -22,31 +22,49 @@ final class ChatRowTests: XCTestCase {
         let items = [user("u1"), assistant("a1", text: "checking"), tool("t1"), assistant("a2"), tool("t2"),
                      assistant("a3", text: "done")]
         let rows = ChatRow.build(from: items, showThinking: true, showTools: true)
-        XCTAssertEqual(rows.map(\.id), ["u1", "activity-a1", "a3"])
+        XCTAssertEqual(rows.map(\.id), ["u1", "activity-u1", "a3"])
         guard case .activity(_, let steps) = rows[1] else { return XCTFail() }
         XCTAssertEqual(steps.map(\.id), ["a1", "tool-t1", "tool-t2"])
     }
 
+    /// Loading earlier history prepends steps; the group must keep its identity
+    /// (and so its expanded state) instead of becoming a new row.
+    func testActivityKeepsItsIdWhenEarlierStepsLoad() {
+        let partial = [user("u1"), tool("t2"), assistant("a3", text: "done")]
+        let full = [user("u1"), assistant("a1", text: "checking"), tool("t1"), tool("t2"), assistant("a3", text: "done")]
+        XCTAssertEqual(ids(partial)[1], ids(full)[1])
+    }
+
+    /// Consecutive notes read as one block; dividers only separate notes from tool calls.
+    func testConsecutiveNotesMergeIntoOneSegment() {
+        let steps = [assistant("a1", text: "Let me look."), assistant("a2", text: "Now the tests."), tool("t1"),
+                     assistant("a3", text: "Fixing.")]
+        let segments = ActivityGroupView.segments(steps)
+        XCTAssertEqual(segments.map(\.id), ["notes-a1", "tool-t1", "notes-a3"])
+        guard case .notes(let notes) = segments[0] else { return XCTFail() }
+        XCTAssertEqual(notes.map(\.id), ["a1", "a2"])
+    }
+
     func testNoFinalAnswerWhileToolsAreLast() {
-        XCTAssertEqual(ids([user("u1"), assistant("a1", text: "checking"), tool("t1")]), ["u1", "activity-a1"])
+        XCTAssertEqual(ids([user("u1"), assistant("a1", text: "checking"), tool("t1")]), ["u1", "activity-u1"])
     }
 
     func testEachUserMessageStartsANewTurn() {
         let items = [user("u1"), tool("t1"), assistant("a1", text: "x"), user("u2"), tool("t2"), assistant("a2", text: "y")]
-        XCTAssertEqual(ids(items), ["u1", "activity-tool-t1", "a1", "u2", "activity-tool-t2", "a2"])
+        XCTAssertEqual(ids(items), ["u1", "activity-u1", "a1", "u2", "activity-u2", "a2"])
     }
 
     func testReasoningOnlyMessagesAreNotSteps() {
         let items = [assistant("a1", thinking: "hmm"), tool("t1"), assistant("a2", text: "done", thinking: "sure")]
         let rows = ChatRow.build(from: items, showThinking: true, showTools: true)
-        XCTAssertEqual(rows.map(\.id), ["activity-tool-t1", "a2"])
+        XCTAssertEqual(rows.map(\.id), ["activity-start", "a2"])
     }
 
     func testLiveReasoningIsShownUntilThereIsAnAnswer() {
         let thinking = ChatItem.assistant(AssistantMessage(id: "a1", text: "", thinking: "hmm", model: nil,
                                                           streaming: true, errorMessage: nil, timestamp: nil))
-        XCTAssertEqual(ids([user("u1"), tool("t1"), thinking]), ["u1", "activity-tool-t1", "a1"])
-        XCTAssertEqual(ids([user("u1"), tool("t1"), thinking], thinking: false), ["u1", "activity-tool-t1"])
+        XCTAssertEqual(ids([user("u1"), tool("t1"), thinking]), ["u1", "activity-u1", "a1"])
+        XCTAssertEqual(ids([user("u1"), tool("t1"), thinking], thinking: false), ["u1", "activity-u1"])
     }
 
     func testToolLineDetailDropsCdPrefixAndShortensPaths() {
