@@ -67,4 +67,22 @@ final class ChatRowTests: XCTestCase {
         XCTAssertEqual(ToolLine.verb("bash"), "Ran")
         XCTAssertEqual(ToolLine.outputTail("a\n\nb\nc\nd", lines: 2), "c\nd")
     }
+
+    func testRetryChainShowsOneErrorAndNoEmptyActivity() {
+        func failed(_ id: String, _ err: String) -> ChatItem {
+            .assistant(AssistantMessage(id: id, text: "", thinking: "", model: nil, streaming: false,
+                                        errorMessage: err, timestamp: nil))
+        }
+        let items: [ChatItem] = [
+            user("u1"), failed("a1", "ECONNREFUSED"), failed("a2", "ECONNRESET"),
+            .notice(Notice(id: "w", kind: .warning, text: "factory: model did not answer")),
+            .notice(Notice(id: "g", kind: .error, text: "Gave up retrying: ECONNRESET")),
+            failed("a3", "ECONNRESET"),
+        ]
+        // The "gave up" notice replaces the attempts; the unrelated warning stays.
+        XCTAssertEqual(ids(items), ["u1", "g", "w"])
+        // A real answer afterwards starts a new run.
+        let more = items + [user("u2"), failed("a4", "boom")]
+        XCTAssertEqual(ids(more).suffix(2), ["u2", "a4"])
+    }
 }
