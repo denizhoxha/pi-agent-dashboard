@@ -461,7 +461,9 @@ final class DashboardStore {
                 gap = remaining > 0 ? (g.headMaxSeq, min(g.tailMinSeq, from), remaining) : nil
             }
             let events = (rawEvents[id] ?? [:]).map { (seq: $0.key, event: $0.value) }
-            transcripts[id] = TranscriptReducer.rebuild(from: events, gap: gap)
+            var rebuilt = TranscriptReducer.rebuild(from: events, gap: gap)
+            rebuilt.notifies = transcripts[id]?.notifies ?? []
+            transcripts[id] = rebuilt
         case "event":
             guard let id = frame["sessionId"]?.string, let ev = frame["event"] else { return }
             var r = transcripts[id] ?? TranscriptReducer()
@@ -548,8 +550,9 @@ final class DashboardStore {
         case "notify":
             if let sid = frame["sessionId"]?.string, let text = frame["message"]?.string {
                 var r = transcripts[sid] ?? TranscriptReducer()
-                r.appendNotice(id: frame["notifyId"]?.string ?? UUID().uuidString,
-                               kind: Notice.Kind(level: frame["level"]?.string), text: text)
+                r.addNotify(id: frame["notifyId"]?.string ?? UUID().uuidString,
+                            kind: Notice.Kind(level: frame["level"]?.string), text: text,
+                            at: frame["ts"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) })
                 transcripts[sid] = r
             }
         case "models_list":

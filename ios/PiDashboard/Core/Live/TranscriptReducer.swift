@@ -40,11 +40,50 @@ struct TranscriptReducer: Sendable {
         return false
     }
 
-    /// A `notify` from the agent's extensions. Repeats of the same id are ignored.
-    mutating func appendNotice(id: String, kind: Notice.Kind, text: String) {
+    /// Notifications from extensions. They aren't part of the event history (the server
+    /// re-sends them on reconnect), so they are kept apart and placed by their own time.
+    var notifies: [TimedNotice] = []
+
+    /// A `notify`, placed by its timestamp. Repeats of the same id are ignored.
+    mutating func addNotify(id: String, kind: Notice.Kind, text: String, at: Date?) {
         let key = "notify-" + id
-        guard indexById[key] == nil, !text.isEmpty else { return }
-        append(.notice(Notice(id: key, kind: kind, text: text)))
+        guard !text.isEmpty, !notifies.contains(where: { $0.notice.id == key }) else { return }
+        notifies.append(TimedNotice(notice: Notice(id: key, kind: kind, text: text), at: at))
+    }
+
+    /// Transcript items with notifications slotted in by time: each goes right before the
+    /// first timed item that is newer than it. Untimed notifications go last.
+    var timeline: [ChatItem] {
+        guard !notifies.isEmpty else { return items }
+        var pending = notifies.enumerated().sorted { a, b in
+            switch (a.element.at, b.element.at) {
+            case let (x?, y?): return x == y ? a.offset < b.offset : x < y
+            case (nil, _?): return false
+            case (_?, nil): return true
+            case (nil, nil): return a.offset < b.offset
+            }
+        }.map(\.element)
+        var out: [ChatItem] = []
+        out.reserveCapacity(items.count + pending.count)
+        for item in items {
+            if let t = Self.time(of: item) {
+                while let first = pending.first, let at = first.at, at < t {
+                    out.append(.notice(first.notice)); pending.removeFirst()
+                }
+            }
+            out.append(item)
+        }
+        out.append(contentsOf: pending.map { .notice($0.notice) })
+        return out
+    }
+
+    static func time(of item: ChatItem) -> Date? {
+        switch item {
+        case .user(let m): m.timestamp
+        case .assistant(let m): m.timestamp
+        case .tool(let t): t.startedAt
+        case .notice: nil
+        }
     }
 
     mutating func reset() {

@@ -304,3 +304,8 @@ struct AgentProcess: Hashable, Sendable, Identifiable {
         kind = json["kind"]?.string
     }
 }
+
+struct TimedNotice: Hashable, Sendable {
+    var notice: Notice
+    var at: Date?
+}

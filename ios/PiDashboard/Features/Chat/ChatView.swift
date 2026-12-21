@@ -24,7 +24,8 @@ struct ChatView: View {
     private var isWorking: Bool { session?.status == .streaming || transcript.retry != nil }
 
     var body: some View {
-        let rows = ChatRow.build(from: transcript.items, showThinking: showThinking, showTools: showTools)
+        let rows = ChatRow.build(from: transcript.timeline, showThinking: showThinking, showTools: showTools)
+        let retryRow = isWorking ? nil : ChatRow.retryTarget(rows)
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
@@ -41,7 +42,12 @@ struct ChatView: View {
                         ChatRowView(row: row, showThinking: showThinking,
                                     live: isWorking && row.id == rows.last?.id,
                                     loadingEarlier: store.loadingEarlier.contains(sessionId),
-                                    onLoadEarlier: { store.loadEarlier(sessionId) })
+                                    onLoadEarlier: { store.loadEarlier(sessionId) },
+                                    onRetry: row.id == retryRow ? { store.retry(sessionId) } : nil,
+                                    onSendAgain: { text in
+                                        store.sendPrompt(text, to: sessionId, delivery: isWorking ? .followUp : .steer)
+                                        followBottom = true
+                                    })
                             .id(row.id)
                     }
                     if isWorking {
