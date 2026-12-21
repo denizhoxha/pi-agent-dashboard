@@ -27,11 +27,12 @@ enum ChatRow: Identifiable, Hashable {
                 if case .tool = item { break }
                 if case .assistant(let m) = item, hasContent(m) { finalIndex = i; break }
             }
-            // Steps: tool calls and interim notes. Reasoning-only messages are left out.
+            // Steps: tool calls and interim notes. Reasoning-only and error-only messages
+            // (failed attempts) are left out; errors are shown once, below.
             let steps = turn[..<(finalIndex ?? turn.count)].filter { step in
                 switch step {
                 case .tool: showTools
-                case .assistant(let m): hasContent(m)
+                case .assistant(let m): !m.text.isEmpty
                 default: false
                 }
             }
@@ -57,7 +58,37 @@ enum ChatRow: Identifiable, Hashable {
             }
         }
         flushTurn()
-        return rows
+        return collapseErrors(rows)
+    }
+
+    /// A retry chain produces the same error once per attempt plus a "gave up" notice.
+    /// Keep one error per run: the "gave up" notice if there is one, else the latest.
+    /// Other notices (warnings, info) don't end a run; anything else does.
+    static func collapseErrors(_ rows: [ChatRow]) -> [ChatRow] {
+        func errorText(_ row: ChatRow) -> String? {
+            switch row {
+            case .item(.assistant(let m)) where m.text.isEmpty: return m.errorMessage
+            case .item(.notice(let n)) where n.kind == .error: return n.text
+            default: return nil
+            }
+        }
+        var out: [ChatRow] = []
+        var runIndex: Int?
+        for row in rows {
+            if let text = errorText(row) {
+                if let i = runIndex, let previous = errorText(out[i]) {
+                    let previousIsFinal = previous.hasPrefix("Gave up retrying")
+                    if text.hasPrefix("Gave up retrying") || !previousIsFinal { out[i] = row }
+                    continue
+                }
+                runIndex = out.count
+                out.append(row)
+            } else {
+                if case .item(.notice) = row {} else { runIndex = nil }
+                out.append(row)
+            }
+        }
+        return out
     }
 }
 

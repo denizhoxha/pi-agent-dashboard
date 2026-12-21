@@ -20,7 +20,8 @@ struct ChatView: View {
 
     private var session: SessionInfo? { store.sessions[sessionId] }
     private var transcript: TranscriptReducer { store.transcript(sessionId) }
-    private var isWorking: Bool { session?.status == .streaming }
+    /// Streaming, or waiting to retry after a provider error (still stoppable).
+    private var isWorking: Bool { session?.status == .streaming || transcript.retry != nil }
 
     var body: some View {
         let rows = ChatRow.build(from: transcript.items, showThinking: showThinking, showTools: showTools)
@@ -258,7 +259,11 @@ struct ChatView: View {
     private var subtitle: String {
         guard let s = session else { return "" }
         var parts: [String] = []
-        parts.append(s.status == .streaming ? (s.currentTool.map { "Running \($0)" } ?? "Thinking") : s.status.label)
+        if transcript.retry != nil {
+            parts.append("Retrying")
+        } else {
+            parts.append(s.status == .streaming ? (s.currentTool.map { "Running \($0)" } ?? "Thinking") : s.status.label)
+        }
         if let f = s.contextFraction { parts.append("\(Int(f * 100))% context") }
         return parts.joined(separator: " · ")
     }
