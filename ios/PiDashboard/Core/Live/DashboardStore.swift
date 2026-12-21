@@ -337,7 +337,13 @@ final class DashboardStore {
     func removeFollowUp(_ sessionId: String, index: Int) {
         send(["type": "remove_followup_entry", "sessionId": .string(sessionId), "index": .number(Double(index))])
     }
-    /// Deliver a queued follow-up now, as steering.
+    /// Deliver a queued follow-up now: take it out of the queue and send it as steering.
+    func sendFollowUpNow(_ sessionId: String, entry: QueuedMessage) {
+        removeFollowUp(sessionId, index: entry.index)
+        sendPrompt(entry.text, to: sessionId, delivery: .steer)
+    }
+
+    /// Move a queued follow-up to the front of the queue (`promote` on the bridge).
     func promoteFollowUp(_ sessionId: String, index: Int) {
         send(["type": "promote_followup_entry", "sessionId": .string(sessionId), "index": .number(Double(index))])
     }
