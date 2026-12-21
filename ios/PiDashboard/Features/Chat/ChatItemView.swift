@@ -156,8 +156,8 @@ struct NoticeRow: View {
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, 12)
                         .frame(height: 32)
-                        .foregroundStyle(Theme.background)
-                        .background(Theme.ink, in: Capsule())
+                        .foregroundStyle(.white)
+                        .background(tint, in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -184,11 +184,13 @@ struct UserBubble: View {
                 if message.imageCount > 0 {
                     Label("\(message.imageCount) image\(message.imageCount == 1 ? "" : "s")", systemImage: "photo")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.onAccent.opacity(0.8))
                 }
             }
             .padding(.horizontal, 15)
             .padding(.vertical, 10)
+            .foregroundStyle(Theme.onAccent)
+            .tint(Theme.onAccent)
             .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contextMenu {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }

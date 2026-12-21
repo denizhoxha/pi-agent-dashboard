@@ -1,24 +1,107 @@
 import SwiftUI
 import UIKit
 
-/// Shared palette + small building blocks. Warm neutrals, one ink colour for
-/// primary actions, and semantic colours only for session state.
+/// Shared palette + small building blocks. Native iOS look: tinted grouped
+/// background, white cards, one accent colour from the chosen `AppTheme`, and
+/// fixed status colours (info / ok / alert / failure) tuned per theme so they
+/// never clash with the accent. Reads go through `ThemeStore.shared`, so any
+/// view body that uses them re-renders when the theme changes.
 enum Theme {
-    static let background = Color(light: 0xF8F7F4, dark: 0x141413)
-    static let surface = Color(light: 0xFFFFFF, dark: 0x1F1F1D)
-    static let sunken = Color(light: 0xEFEDE8, dark: 0x1A1A18)
-    static let bubble = Color(light: 0xECEAE4, dark: 0x2B2A27)
-    static let ink = Color(light: 0x1A1A18, dark: 0xF2F1EC)
-    static let stroke = Color(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.12)
+    private static var p: ThemePalette { ThemeStore.shared.theme.palette }
 
-    static let needsYou = Color(light: 0x7447D8, dark: 0xA98BFF)
-    static let working = Color(light: 0xC2651A, dark: 0xF0A050)
-    static let ok = Color(light: 0x2A9456, dark: 0x4CC57E)
-    static let unread = Color(light: 0x1F7FB8, dark: 0x5BB8EC)
-    static let link = Color(light: 0x1D5FBF, dark: 0x7FB2FF)
-    static let danger = Color(light: 0xC9382C, dark: 0xFF6B5E)
+    static var background: Color { p.background }
+    static let surface = Color(light: 0xFFFFFF, dark: 0x1E1F22)
+    static let sunken = Color(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.07)
+    static let ink = Color(light: 0x16181D, dark: 0xF1F2F4)
+    static let stroke = Color(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.12)
+
+    /// Brand colour: primary buttons, send, user bubble, tint.
+    static var accent: Color { p.accent }
+    /// Text/icons drawn on top of `accent`.
+    static var onAccent: Color { p.onAccent }
+    static var bubble: Color { p.accent }
+
+    static var info: Color { p.info }
+    static var ok: Color { p.ok }
+    static var alert: Color { p.alert }
+    static var danger: Color { p.failure }
+
+    static var needsYou: Color { alert }
+    static var working: Color { info }
+    static var unread: Color { accent }
+    static var link: Color { info }
 
     static let cardRadius: CGFloat = 16
+}
+
+struct ThemePalette {
+    let accent, onAccent, background, info, ok, alert, failure: Color
+}
+
+enum AppTheme: String, CaseIterable, Identifiable {
+    case midnight, ocean, coral, saffron, rose
+
+    static let `default` = AppTheme.midnight
+    var id: String { rawValue }
+    var name: String { rawValue.capitalized }
+    /// Alternate icon name in the asset catalog; nil = primary icon.
+    var iconName: String? { self == .default ? nil : "AppIcon-\(rawValue.capitalized)" }
+
+    var palette: ThemePalette {
+        let info = Color(light: 0x2F6FDE, dark: 0x6AA0FF)
+        let ok = Color(light: 0x2E9A55, dark: 0x4CC57E)
+        let alert = Color(light: 0xD08700, dark: 0xF2B33D)
+        let failure = Color(light: 0xD63B3B, dark: 0xFF6B5E)
+        let white = Color.white
+        switch self {
+        case .midnight:
+            return ThemePalette(accent: Color(light: 0x1F2B4D, dark: 0x9DB0E6), onAccent: Color(light: 0xFFFFFF, dark: 0x0F1424),
+                                background: Color(light: 0xF2F3F7, dark: 0x0F121A),
+                                info: Color(light: 0x3B82F6, dark: 0x6AA0FF), ok: ok, alert: alert, failure: failure)
+        case .ocean:
+            return ThemePalette(accent: Color(light: 0x0E7C86, dark: 0x2BB3BF), onAccent: white,
+                                background: Color(light: 0xF2F6F7, dark: 0x0E1416),
+                                info: info, ok: ok, alert: alert, failure: failure)
+        case .coral:
+            return ThemePalette(accent: Color(light: 0xE0574A, dark: 0xF07466), onAccent: white,
+                                background: Color(light: 0xF7F3F2, dark: 0x161211),
+                                info: info, ok: ok, alert: alert, failure: Color(light: 0xB0201C, dark: 0xFF4D4D))
+        case .saffron:
+            return ThemePalette(accent: Color(light: 0xC27A0E, dark: 0xE5A03A), onAccent: Color(light: 0xFFFFFF, dark: 0x1E1608),
+                                background: Color(light: 0xF7F4EE, dark: 0x15130E),
+                                info: info, ok: ok, alert: Color(light: 0xD9480F, dark: 0xFF7A3D),
+                                failure: Color(light: 0xC62828, dark: 0xFF6B5E))
+        case .rose:
+            return ThemePalette(accent: Color(light: 0xBE3F68, dark: 0xE0668F), onAccent: white,
+                                background: Color(light: 0xF7F2F4, dark: 0x161114),
+                                info: info, ok: ok, alert: alert, failure: Color(light: 0xD32F2F, dark: 0xFF6B5E))
+        }
+    }
+}
+
+/// Current theme, persisted in UserDefaults. Observable so views that read
+/// `Theme.*` re-render on change.
+@Observable
+final class ThemeStore {
+    static let shared = ThemeStore()
+    static let key = "theme"
+
+    var theme: AppTheme {
+        didSet { UserDefaults.standard.set(theme.rawValue, forKey: Self.key) }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        theme = defaults.string(forKey: Self.key).flatMap(AppTheme.init(rawValue:)) ?? .default
+    }
+
+    /// Switch theme and the matching home-screen icon.
+    @MainActor func select(_ new: AppTheme) {
+        guard new != theme else { return }
+        theme = new
+        guard UIApplication.shared.supportsAlternateIcons,
+              UIApplication.shared.alternateIconName != new.iconName else { return }
+        UIApplication.shared.setAlternateIconName(new.iconName)
+    }
 }
 
 extension Color {
@@ -42,7 +125,7 @@ extension View {
     }
 }
 
-/// Full-width primary action (ink fill).
+/// Full-width primary action (accent fill).
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
@@ -50,8 +133,8 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.body.weight(.semibold))
             .frame(maxWidth: .infinity, minHeight: 52)
-            .foregroundStyle(Theme.background)
-            .background(Theme.ink.opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.25),
+            .foregroundStyle(Theme.onAccent)
+            .background(Theme.accent.opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.25),
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

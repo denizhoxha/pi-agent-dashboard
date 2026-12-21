@@ -53,7 +53,7 @@ struct AboutView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background.ignoresSafeArea())
-        .tint(Theme.ink)
+        .tint(Theme.accent)
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
     }

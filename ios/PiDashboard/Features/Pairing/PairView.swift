@@ -65,9 +65,9 @@ struct PairView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("π")
                 .font(.system(size: 34, weight: .bold, design: .rounded))
-                .foregroundStyle(Theme.background)
+                .foregroundStyle(Theme.onAccent)
                 .frame(width: 60, height: 60)
-                .background(Theme.ink, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
                 .accessibilityHidden(true)
             Text("Pi Mobile")
                 .font(.system(size: 30, weight: .bold))
@@ -102,7 +102,7 @@ struct PairView: View {
                     if let s = strings.first { code = s.trimmingCharacters(in: .whitespacesAndNewlines) }
                 }
                 .buttonBorderShape(.capsule)
-                .tint(Theme.ink)
+                .tint(Theme.accent)
                 Spacer()
                 if !code.isEmpty {
                     Button("Clear") { code = "" }.font(.footnote).tint(.secondary)
@@ -140,7 +140,7 @@ struct PairView: View {
                     .font(.callout)
             }
         }
-        .tint(Theme.ink)
+        .tint(Theme.accent)
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
@@ -162,7 +162,7 @@ struct PairView: View {
                 ProgressView()
                 Text("Waiting for approval…").foregroundStyle(.secondary)
                 Spacer()
-                Button("Cancel", role: .cancel) { pairing.cancel() }.tint(Theme.ink)
+                Button("Cancel", role: .cancel) { pairing.cancel() }.tint(Theme.accent)
             }
         }
         .padding(16)

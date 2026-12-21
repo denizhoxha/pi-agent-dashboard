@@ -38,7 +38,7 @@ struct SessionRow: View {
             }
         }
         .padding(14)
-        .card(stroke: selected ? Theme.ink.opacity(0.55) : Theme.stroke)
+        .card(stroke: selected ? Theme.accent.opacity(0.7) : Theme.stroke)
         .contentShape(Rectangle())
     }
 
