@@ -62,6 +62,22 @@ struct APIClient: Sendable {
         return try await send(req)
     }
 
+    /// POST that returns the whole `{ success, code, data, error }` envelope, failures included
+    /// (for routes whose refusals carry data the caller needs).
+    func postEnvelope(_ path: String, body: JSONValue, timeout: TimeInterval = 15) async throws -> JSONValue {
+        guard baseURL.scheme == "https" else { throw APIError.insecureURL }
+        var req = URLRequest(url: url(path))
+        req.httpMethod = "POST"
+        req.timeoutInterval = timeout
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let bearer { req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
+        req.httpBody = try JSONEncoder().encode(body)
+        let (data, response) = try await session.data(for: req)
+        if (response as? HTTPURLResponse)?.statusCode == 401 { throw APIError.unauthorized }
+        return try JSONValue.parse(data)
+    }
+
     func postDecoding<T: Decodable>(_ path: String, body: JSONValue, as: T.Type) async throws -> T {
         let data = try await post(path, body: body)
         return try JSONDecoder().decode(T.self, from: JSONEncoder().encode(data))
