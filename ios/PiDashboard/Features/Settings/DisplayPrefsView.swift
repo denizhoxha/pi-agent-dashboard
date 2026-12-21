@@ -39,7 +39,7 @@ struct DisplayPrefsView: View {
                 }
             } header: { Text("Custom event groups") }
             Section {
-                ForEach(DisplayPrefs.toolRows, id: \.id) { t in
+                ForEach(toolRows, id: \.id) { t in
                     toggle(t.label, isOn: prefs.toolCall(t.id), changed: differs("toolCalls", sub: t.id)) {
                         set("toolCalls", sub: t.id, to: .bool($0))
                     }
@@ -76,6 +76,13 @@ struct DisplayPrefsView: View {
         }
     }
 
+    /// Read, Bash, Edit / Write, then plugin categories, then Other (the web's order).
+    private var toolRows: [(id: String, label: String)] {
+        let core = DisplayPrefs.toolRows
+        let plugins: [(id: String, label: String)] = store.toolCategories.map { ($0.id, $0.label) }
+        return Array(core[..<(core.count - 1)]) + plugins + [core[core.count - 1]]
+    }
+
     private func set(_ key: String, sub: String? = nil, to value: JSONValue) {
         if let sessionId { store.setSessionDisplayPref(sessionId, key: key, sub: sub, to: value) }
         else { store.setGlobalDisplayPref(key: key, sub: sub, to: value) }
@@ -92,7 +99,7 @@ struct DisplayPrefsView: View {
 
     private var changedCount: Int {
         var n = DisplayPrefs.rows.filter { differs($0.key) }.count + (differs("notifyMinLevel") ? 1 : 0)
-        n += DisplayPrefs.toolRows.filter { differs("toolCalls", sub: $0.id) }.count
+        n += toolRows.filter { differs("toolCalls", sub: $0.id) }.count
         n += store.eventGroups.filter { differs("customEventGroups", sub: $0.id) }.count
         return n
     }

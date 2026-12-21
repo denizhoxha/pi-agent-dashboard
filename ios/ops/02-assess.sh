@@ -58,6 +58,15 @@ git diff "$BASE_SHA" "$UPSTREAM_SHA" -- "${CONTRACT[@]}" >"$OUT/contract.diff"
 IOS_TOUCHED="$(git diff --name-only "$BASE_SHA" "$UPSTREAM_SHA" -- ios)"
 [ -z "$IOS_TOUCHED" ] || red+=("upstream modified ios/: $(echo "$IOS_TOUCHED" | tr '\n' ' ')")
 
+# 2b) Bundled plugins' tool-call categories: the app keeps its own copy
+#     (DashboardStore.bundledToolCategories), so any change needs a look.
+plugin_cats() {
+  git grep -h -A6 -e '"toolCallCategories"' -e '"displayCategory"' "$1" -- 'packages/*/package.json' 2>/dev/null || true
+}
+if [ "$(plugin_cats "$BASE_SHA")" != "$(plugin_cats "$UPSTREAM_SHA")" ]; then
+  yellow+=("plugin tool-call categories changed in packages/*/package.json — update DashboardStore.bundledToolCategories in the app if a bundled plugin added/renamed one")
+fi
+
 # 3) Trial merge in a throw-away worktree + full app test run.
 say "Trial merge of ${UPSTREAM_SHA:0:9} into origin/${APP_BRANCH}"
 WT="$WORK/merge-wt"

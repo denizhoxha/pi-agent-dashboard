@@ -7,6 +7,10 @@ import Foundation
 struct DisplayPrefs: Equatable, Sendable {
     /// Every key, kept as JSON so unknown/plugin keys round-trip untouched.
     var values: [String: JSONValue]
+    /// Plugin tools → their `toolCalls` category (manifest `displayCategory`), and each
+    /// plugin category's default when nothing is stored. Filled in by the store.
+    var pluginToolCategory: [String: String] = [:]
+    var pluginCategoryDefaults: [String: Bool] = [:]
 
     /// The web client's fallback when the server has no global prefs yet.
     static let standard = DisplayPrefs(values: [
@@ -29,7 +33,10 @@ struct DisplayPrefs: Equatable, Sendable {
     var json: JSONValue { .object(values) }
 
     func bool(_ key: String) -> Bool { values[key]?.bool ?? Self.standard.values[key]?.bool ?? false }
-    func toolCall(_ category: String) -> Bool { values["toolCalls"]?[category]?.bool ?? true }
+    /// `resolveToolCallPref`: stored value, else the plugin's default, else on.
+    func toolCall(_ category: String) -> Bool {
+        values["toolCalls"]?[category]?.bool ?? pluginCategoryDefaults[category] ?? true
+    }
     func eventGroup(_ id: String, default d: Bool) -> Bool { values["customEventGroups"]?[id]?.bool ?? d }
     var notifyMinLevel: String {
         let v = values["notifyMinLevel"]?.string ?? "all"
@@ -49,7 +56,9 @@ struct DisplayPrefs: Equatable, Sendable {
                 out[k] = v
             }
         }
-        return DisplayPrefs(values: out)
+        var merged = self
+        merged.values = out
+        return merged
     }
 
     /// Deep-merge one change into a sparse override (what the web menu sends).
@@ -78,8 +87,8 @@ struct DisplayPrefs: Equatable, Sendable {
     }
 
     func showsTool(_ name: String) -> Bool {
-        guard let c = Self.toolCategory(name) else { return true }
-        return toolCall(c)
+        guard let core = Self.toolCategory(name) else { return true }
+        return toolCall(pluginToolCategory[name] ?? core)
     }
 
     /// `isNotifyRowVisible`: info 0 < success 1 < warning 2 < error 3 against the floor.

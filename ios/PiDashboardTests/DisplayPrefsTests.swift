@@ -119,4 +119,31 @@ final class DisplayPrefsTests: XCTestCase {
         XCTAssertEqual(ContextRing.tier(0.8), 1)
         XCTAssertEqual(ContextRing.tier(0.81), 2)
     }
+
+    /// Plugin tool-call categories: bundled Subagents ("Agent") when that plugin is enabled,
+    /// plus runtime plugins' own categories and tool claims from the server.
+    func testPluginToolCategoriesFromBundledAndRuntimePlugins() {
+        let (s, _) = store()
+        s.applyPluginCategories(
+            plugins: ["plugins": [["id": "subagents", "status": ["enabled": true]], ["id": "flows", "status": ["enabled": true]]]],
+            runtime: ["plugins": [["id": "ext", "toolCallCategories": [["id": "web", "label": "Web fetch", "default": false]],
+                                   "claims": [["slot": "tool-renderer", "toolName": "fetch_url", "displayCategory": "web"],
+                                              ["slot": "settings-section", "component": "X"]]]]])
+        XCTAssertEqual(s.toolCategories.map(\.id), ["agent", "web"])
+        XCTAssertEqual(s.toolCategories.map(\.label), ["Agent", "Web fetch"])
+
+        let prefs = s.displayPrefs(nil)
+        XCTAssertTrue(prefs.showsTool("Agent"))             // plugin default: on
+        XCTAssertFalse(prefs.showsTool("fetch_url"))        // plugin default: off
+        XCTAssertTrue(prefs.showsTool("AgentControl"))      // no category claim → "Other"
+        let off = prefs.merged(with: ["toolCalls": ["agent": false, "web": true]])
+        XCTAssertFalse(off.showsTool("Agent"))
+        XCTAssertTrue(off.showsTool("fetch_url"))
+
+        // Disabled plugin → no row and no mapping.
+        s.applyPluginCategories(plugins: ["plugins": [["id": "subagents", "status": ["enabled": false]]]], runtime: nil)
+        XCTAssertTrue(s.toolCategories.isEmpty)
+        XCTAssertTrue(s.displayPrefs(nil).merged(with: ["toolCalls": ["agent": false]]).showsTool("Agent"))
+    }
+
 }
