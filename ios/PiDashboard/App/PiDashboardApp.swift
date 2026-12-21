@@ -1,8 +1,15 @@
+import UIKit
 import SwiftUI
 
 @main
 struct PiDashboardApp: App {
     @State private var model = AppModel()
+
+    init() {
+        // iPad with a keyboard: list cells get UIKit's focus halo, a hard frame in the accent
+        // colour around the selected session. The card's own border already shows the selection.
+        UICollectionViewCell.appearance().focusEffect = nil
+    }
 
     var body: some Scene {
         WindowGroup {
