@@ -212,10 +212,16 @@ private struct MarkdownBlockView: View {
                 }
             }
         case .quote(let s):
-            HStack(alignment: .top, spacing: 12) {
-                Capsule().fill(Theme.stroke).frame(width: 3)
-                Text(MarkdownText.inline(s)).lineSpacing(4).foregroundStyle(.secondary).textSelection(.enabled)
+            // A quote is part of the answer: accent bar, normal text, light card — so it never
+            // looks like the model's (grey) reasoning.
+            HStack(alignment: .top, spacing: 10) {
+                Capsule().fill(Theme.accent.opacity(0.7)).frame(width: 3)
+                Text(MarkdownText.inline(s)).lineSpacing(4).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .background(Theme.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .fixedSize(horizontal: false, vertical: true)
         case .table(let header, let rows):
             MarkdownTable(header: header, rows: rows)

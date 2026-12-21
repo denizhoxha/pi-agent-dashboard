@@ -63,7 +63,11 @@ final class ChatRowTests: XCTestCase {
     func testLiveReasoningIsShownUntilThereIsAnAnswer() {
         let thinking = ChatItem.assistant(AssistantMessage(id: "a1", text: "", thinking: "hmm", model: nil,
                                                           streaming: true, errorMessage: nil, timestamp: nil))
-        XCTAssertEqual(ids([user("u1"), tool("t1"), thinking]), ["u1", "activity-u1", "a1"])
+        // Reasoning after work is a step of the card (shown once), not a separate row.
+        let rows = ChatRow.build(from: [user("u1"), tool("t1"), thinking], showThinking: true, showTools: true)
+        XCTAssertEqual(rows.map(\.id), ["u1", "activity-u1"])
+        guard case .activity(_, let steps) = rows[1] else { return XCTFail() }
+        XCTAssertEqual(steps.map(\.id), ["tool-t1", "a1"])
         XCTAssertEqual(ids([user("u1"), tool("t1"), thinking], thinking: false), ["u1", "activity-u1"])
     }
 
@@ -158,6 +162,41 @@ final class ChatRowTests: XCTestCase {
         // Live turns stay unfolded too (no special casing, nothing jumps).
         XCTAssertEqual(ChatRow.build(from: items, prefs: prefs, cwd: nil, live: true).map(\.id),
                        ["u1", "activity-u1", "a1", "activity-a1", "a2"])
+    }
+
+
+    /// Every row that would show this message's reasoning (as a step, a standalone block, or in a group).
+    private func thoughtShows(_ rows: [ChatRow], _ id: String) -> Int {
+        rows.reduce(0) { n, row in
+            switch row {
+            case .item(.assistant(let m)) where m.id == id: return n + 1
+            case .activity(_, let steps): return n + steps.filter { $0.id == id }.count
+            default: return n
+            }
+        }
+    }
+
+    /// The bug from the device: a turn that is still only thinking showed its reasoning twice —
+    /// in a thought-only "Worked" card and again as the live thinking block.
+    func testStreamingThoughtShowsOnceAndNeedsNoCard() {
+        let thinking = ChatItem.assistant(AssistantMessage(id: "a1", text: "", thinking: "The user wants a joke",
+                                                           model: nil, streaming: true, errorMessage: nil, timestamp: nil))
+        let prefs = DisplayPrefs.standard.merged(with: ["reasoning": true])
+        for fold in [true, false] {
+            let rows = ChatRow.build(from: [user("u1"), thinking], prefs: prefs.folding(fold), cwd: nil, live: true)
+            XCTAssertEqual(thoughtShows(rows, "a1"), 1, "fold=\(fold)")
+            XCTAssertFalse(rows.contains { if case .activity = $0 { return true }; return false }, "fold=\(fold)")
+        }
+        // Once there is work, the thought belongs to the card — still exactly once.
+        let withTool = [user("u1"), assistant("a0", thinking: "plan"), tool("t1"), thinking]
+        let rows = ChatRow.build(from: withTool, prefs: prefs, cwd: nil, live: true)
+        XCTAssertEqual(thoughtShows(rows, "a1"), 1)
+        XCTAssertEqual(thoughtShows(rows, "a0"), 1)
+        // Finished turn that only thought then answered: no card either.
+        let answered = ChatItem.assistant(AssistantMessage(id: "a1", text: "Here's one", thinking: "The user wants a joke",
+                                                           model: nil, streaming: false, errorMessage: nil, timestamp: nil))
+        let done = ChatRow.build(from: [user("u1"), answered], prefs: prefs, cwd: nil)
+        XCTAssertEqual(done.map(\.id), ["u1", "a1"])
     }
 
 }

@@ -52,7 +52,7 @@ struct DisplayPrefsPreview: View {
                     Text("42%").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 if prefs.bool("tokenStatsBar") {
-                    Text("↑ 48.2k  ↓ 6.1k  $0.42").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    Text("48.2k in · 6.1k out · $0.42").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                         .padding(.horizontal, 8).padding(.vertical, 2)
                         .background(Theme.sunken, in: Capsule())
                 }

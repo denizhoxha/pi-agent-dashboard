@@ -46,9 +46,11 @@ if [ "$VER" != "$CUR" ]; then
   git diff --quiet -- "$YML" && die "version bump did not change $YML"
 fi
 
-say "Running unit tests"
+say "Running unit + UI tests on iPhone"
 abandon() { git checkout -q -- "$YML"; git checkout -q "$APP_BRANCH"; die "$1"; }
 run_ios_tests "$REPO" "$OUT/release-test.log" || abandon "tests failed — see ios/ops/out/release-test.log"
+say "Running UI tests on iPad"
+run_ipad_ui_tests "$REPO" "$OUT/release-ipad-ui.log" || abandon "iPad UI tests failed — see ios/ops/out/release-ipad-ui.log"
 
 say "Building simulator app (Release)"
 ( cd ios && xcodebuild build -project PiDashboard.xcodeproj -scheme PiDashboard \

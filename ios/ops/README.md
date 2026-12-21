@@ -127,6 +127,7 @@ Each script is safe to run on its own. Each ends with a `RESULT:` line, and they
 
 Notes:
 - **Why a merge commit and not squash:** squashing would drop upstream's history. Every later sync would then conflict on the same files.
+- **Release gate:** step 5 runs the unit tests and the UI tests (`PiDashboardUITests`: the app is driven in the simulator through a streaming reply and the View options preview) on an iPhone, then the UI tests on an iPad. If any fail, nothing is bumped, uploaded or published. Choose the simulators with `PI_SIM` and `PI_SIM_IPAD`.
 - **Release versions:** a release bumps the patch number by default. The first release ships the current `MARKETING_VERSION` as it is.
 - **What a release includes:** tag `mobile-vX.Y.Z`, notes (the upstream base and the latest desktop release), the asset `PiMobile-X.Y.Z-simulator.zip`, and a **TestFlight upload** of the same build. Testers' iPhones and iPads update from TestFlight once Apple finishes processing, usually in about 10 minutes. Set `PI_TESTFLIGHT=0` to skip the upload.
 - **App feature releases:** to release app work without an upstream sync, run `ios/ops/05-release.sh minor` by itself.

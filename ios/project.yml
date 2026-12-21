@@ -46,11 +46,22 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+  PiDashboardUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PiDashboardUITests]
+    dependencies:
+      - target: PiDashboard
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: PiDashboard
 schemes:
   PiDashboard:
     build:
       targets:
         PiDashboard: all
         PiDashboardTests: [test]
+        PiDashboardUITests: [test]
     test:
-      targets: [PiDashboardTests]
+      targets: [PiDashboardTests, PiDashboardUITests]

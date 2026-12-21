@@ -97,7 +97,26 @@ sim_destination() {
   echo "platform=iOS Simulator,name=$name"
 }
 
-# Run xcodegen + unit tests in the given checkout. Log goes to $2.
+# iPad for the UI tests. Override with PI_SIM_IPAD="iPad Pro 13-inch (M5)".
+ipad_destination() {
+  local name="${PI_SIM_IPAD:-iPad Pro 11-inch (M5)}"
+  if ! xcrun simctl list devices available | grep -q "    $name ("; then
+    name="$(xcrun simctl list devices available -j \
+      | jq -r '[.devices[][] | select(.name|startswith("iPad"))][0].name')"
+    [ -n "$name" ] && [ "$name" != "null" ] || die "no iPad simulator installed"
+  fi
+  echo "platform=iOS Simulator,name=$name"
+}
+
+# The UI tests (the app driven in the simulator: streaming, view options) on the iPad too.
+run_ipad_ui_tests() {
+  local root="$1" log="$2"
+  ( cd "$root/ios" && xcodebuild test -project PiDashboard.xcodeproj -scheme PiDashboard \
+         -destination "$(ipad_destination)" -only-testing:PiDashboardUITests \
+         -derivedDataPath "$WORK/DerivedData" ) >"$log" 2>&1
+}
+
+# Run xcodegen + unit tests + UI tests (iPhone) in the given checkout. Log goes to $2.
 run_ios_tests() {
   local root="$1" log="$2"
   ( cd "$root/ios" && xcodegen generate --quiet >/dev/null \
