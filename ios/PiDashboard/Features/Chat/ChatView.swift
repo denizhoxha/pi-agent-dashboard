@@ -16,6 +16,7 @@ struct ChatView: View {
     @FocusState private var composerFocused: Bool
     @State private var loadTimedOut = false
     @State private var images: [PromptImage] = []
+    @State private var showProcesses = false
 
     private var session: SessionInfo? { store.sessions[sessionId] }
     private var transcript: TranscriptReducer { store.transcript(sessionId) }
@@ -157,6 +158,10 @@ struct ChatView: View {
                         newName = session?.name ?? ""
                         renaming = true
                     }
+                    let running = store.processes(sessionId).count
+                    Button(running > 0 ? "Processes (\(running))" : "Processes", systemImage: "gearshape.2") {
+                        showProcesses = true
+                    }
                     if let s = session { lifecycleMenu(s) }
                     if let s = session {
                         Section(s.cwd) {
@@ -170,6 +175,9 @@ struct ChatView: View {
                     Image(systemName: "ellipsis")
                 }
             }
+        }
+        .sheet(isPresented: $showProcesses) {
+            ProcessesView(processes: store.processes(sessionId)) { store.killProcess(sessionId, pgid: $0.pgid) }
         }
         .alert("Rename session", isPresented: $renaming) {
             TextField("Name", text: $newName)
