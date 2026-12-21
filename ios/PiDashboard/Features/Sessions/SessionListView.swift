@@ -25,6 +25,10 @@ struct SessionListView: View {
 
             ForEach(folders) { folder in
                 Section {
+                    if store.spawningCwd == folder.cwd, let since = store.spawnStartedAt {
+                        StartingSessionCard(folder: folder.name, since: since)
+                            .plainRow()
+                    }
                     if !collapsed.contains(folder.cwd) {
                         ForEach(folder.sessions) { s in
                             SessionRow(session: s, pendingPrompts: store.pendingPrompts(s.id).count,
@@ -183,11 +187,7 @@ struct FolderHeader: View {
                     Text(folder.name).font(.footnote.weight(.semibold)).textCase(nil)
                     if folder.needsYou { Circle().fill(Theme.needsYou).frame(width: 7, height: 7) }
                     Text("\(folder.sessions.count)").font(.footnote).monospacedDigit()
-                    if starting {
-                        ProgressView().controlSize(.mini)
-                        Text("Starting session…").font(.footnote).textCase(nil)
-                            .accessibilityIdentifier("folder-starting")
-                    }
+                    if starting { ProgressView().controlSize(.mini) }
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
                         .rotationEffect(.degrees(collapsed ? 0 : 90))
@@ -232,5 +232,35 @@ struct ConnectionBanner: View {
         }
         .padding(12)
         .card(radius: 14, fill: Theme.working.opacity(0.1), stroke: Theme.working.opacity(0.25))
+    }
+}
+
+/// Shown in a folder while "New session here" is starting pi on the computer.
+struct StartingSessionCard: View {
+    let folder: String
+    let since: Date
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            ProgressView()
+                .frame(width: 36, height: 36)
+                .background(Theme.working.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Starting new session…").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                    Spacer(minLength: 6)
+                    Text(since, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(Theme.working)
+                }
+                Text("pi is starting in \(folder) on your computer. It opens here as soon as it's ready.")
+                    .font(.subheadline).foregroundStyle(SessionRow.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .card(stroke: Theme.working.opacity(0.35))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Starting new session in \(folder)")
+        .accessibilityIdentifier("starting-session")
+        .transition(.opacity.combined(with: .move(edge: .top)))
     }
 }

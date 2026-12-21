@@ -208,9 +208,16 @@ enum DemoScript {
     private static func spawn(_ message: JSONValue, in store: DashboardStore) {
         let id = "demo-new-\(Int.random(in: 100...999))"
         let cwd = message["cwd"]?.string ?? webProject
-        store.handle(["type": "session_added", "spawnRequestId": message["requestId"] ?? .null,
-                      "session": session(id, cwd: cwd, status: "active", name: "New session",
-                                         branch: "main", cost: 0, context: 0.01, agoSeconds: 0)])
-        store.markDemoReplayed([id])
+        Task {
+            // A real pi takes a few seconds to start; the demo does too.
+            // UI tests can slow this down (-PiDemoSpawnDelay <ms>) to look at the starting card.
+            let args = ProcessInfo.processInfo.arguments
+            let delay = args.firstIndex(of: "-PiDemoSpawnDelay").flatMap { args.indices.contains($0 + 1) ? Int(args[$0 + 1]) : nil } ?? 2500
+            try? await Task.sleep(for: .milliseconds(delay))
+            store.handle(["type": "session_added", "spawnRequestId": message["requestId"] ?? .null,
+                          "session": session(id, cwd: cwd, status: "active", name: "New session",
+                                             branch: "main", cost: 0, context: 0.01, agoSeconds: 0)])
+            store.markDemoReplayed([id])
+        }
     }
 }

@@ -238,4 +238,16 @@ final class DisplayPrefsTests: XCTestCase {
         XCTAssertEqual(s.spawnedSessionId, "n1")
     }
 
+
+    /// If the server never answers a start (no session, no error), the card doesn't spin forever.
+    func testStartingGivesUpWithAMessageWhenNothingComesBack() async throws {
+        let (s, _) = store()
+        s.spawnFallbackSeconds = 0.2
+        s.spawnSession(cwd: "/w/repo")
+        XCTAssertNotNil(s.spawnStartedAt)
+        try await Task.sleep(for: .milliseconds(450))
+        XCTAssertNil(s.spawningCwd)
+        XCTAssertTrue((s.toast?.text ?? "").contains("didn't hear back"), s.toast?.text ?? "")
+    }
+
 }
