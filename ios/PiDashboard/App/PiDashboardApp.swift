@@ -55,6 +55,12 @@ final class AppModel {
         activateSelected()
         #if DEBUG
         // For App Store screenshots: launch straight into the demo.
+        // UI tests start from a clean sidebar.
+        if ProcessInfo.processInfo.arguments.contains("-PiResetHidden") {
+            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("hiddenFolders.") {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
         if ProcessInfo.processInfo.arguments.contains("-PiDemo") { startDemo() }
         #endif
     }

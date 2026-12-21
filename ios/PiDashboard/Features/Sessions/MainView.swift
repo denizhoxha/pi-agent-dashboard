@@ -38,6 +38,8 @@ struct MainView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .onTapGesture { store.dismissToast() }
                     .task(id: toast.id) {
+                        // Errors stay until tapped (they often need reading); notices fade.
+                        guard !toast.isError else { return }
                         try? await Task.sleep(for: .seconds(4))
                         if store.toast == toast { store.dismissToast() }
                     }
@@ -57,7 +59,7 @@ struct ToastView: View {
         Label(toast.text, systemImage: toast.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
             .font(.subheadline)
             .foregroundStyle(toast.isError ? Theme.danger : Theme.ink)
-            .lineLimit(3)
+            .lineLimit(toast.isError ? 8 : 3)
             .padding(.horizontal, 14)
             .padding(.vertical, 11)
             .card(radius: 16)

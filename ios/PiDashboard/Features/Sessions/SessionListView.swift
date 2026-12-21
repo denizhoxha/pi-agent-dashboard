@@ -61,8 +61,8 @@ struct SessionListView: View {
                 } header: {
                     FolderHeader(folder: folder, collapsed: collapsed.contains(folder.cwd),
                                  workspace: store.workspaces.first { $0.folders.contains(folder.cwd) }?.name,
-                                 pinned: store.pinnedDirs.contains(folder.cwd),
-                                 onUnpin: { store.unpinFolder(folder.cwd) }) {
+                                 starting: store.spawningCwd == folder.cwd,
+                                 onRemove: { withAnimation(.snappy(duration: 0.2)) { store.removeFolder(folder.cwd) } }) {
                         withAnimation(.snappy(duration: 0.2)) {
                             if collapsed.contains(folder.cwd) { collapsed.remove(folder.cwd) } else { collapsed.insert(folder.cwd) }
                         }
@@ -119,6 +119,17 @@ struct SessionListView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Toggle("Show ended", systemImage: "moon", isOn: $showEnded)
+                    if !store.hiddenFolders.isEmpty {
+                        Menu {
+                            ForEach(store.hiddenFolders, id: \.self) { path in
+                                Button((path as NSString).lastPathComponent, systemImage: "eye") {
+                                    withAnimation(.snappy(duration: 0.2)) { store.showFolder(path) }
+                                }
+                            }
+                        } label: {
+                            Label("Hidden folders (\(store.hiddenFolders.count))", systemImage: "eye.slash")
+                        }
+                    }
                     Button("Reconnect", systemImage: "arrow.clockwise") { store.reconnectNow() }
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease")
@@ -158,8 +169,8 @@ struct FolderHeader: View {
     let folder: DashboardStore.FolderGroup
     let collapsed: Bool
     var workspace: String? = nil
-    var pinned = false
-    var onUnpin: () -> Void = {}
+    var starting = false
+    var onRemove: () -> Void = {}
     let onToggle: () -> Void
     let onNewSession: () -> Void
 
@@ -172,6 +183,11 @@ struct FolderHeader: View {
                     Text(folder.name).font(.footnote.weight(.semibold)).textCase(nil)
                     if folder.needsYou { Circle().fill(Theme.needsYou).frame(width: 7, height: 7) }
                     Text("\(folder.sessions.count)").font(.footnote).monospacedDigit()
+                    if starting {
+                        ProgressView().controlSize(.mini)
+                        Text("Starting session…").font(.footnote).textCase(nil)
+                            .accessibilityIdentifier("folder-starting")
+                    }
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
                         .rotationEffect(.degrees(collapsed ? 0 : 90))
@@ -183,9 +199,7 @@ struct FolderHeader: View {
             Spacer()
             Menu {
                 Button("New session here", systemImage: "plus.bubble", action: onNewSession)
-                if pinned {
-                    Button("Remove from sidebar", systemImage: "pin.slash", role: .destructive, action: onUnpin)
-                }
+                Button("Remove from sidebar", systemImage: "eye.slash", role: .destructive, action: onRemove)
                 Text(folder.cwd)
             } label: {
                 Image(systemName: "plus")
