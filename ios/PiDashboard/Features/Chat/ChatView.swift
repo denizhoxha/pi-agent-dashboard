@@ -184,17 +184,21 @@ struct ChatView: View {
             Button("Save") { store.rename(sessionId, to: newName) }
             Button("Cancel", role: .cancel) {}
         }
-        .confirmationDialog("Stop the agent?", isPresented: $confirmAbort, titleVisibility: .visible) {
+        // Alerts, not confirmation dialogs: on iPad those become popovers anchored to the whole view.
+        .alert("Stop the agent?", isPresented: $confirmAbort) {
             Button("Stop now", role: .destructive) { store.abort(sessionId) }
             Button("Stop after this turn") { store.stopAfterTurn(sessionId) }
+            Button("Cancel", role: .cancel) {}
         }
-        .confirmationDialog("Force stop the agent?", isPresented: $confirmKill, titleVisibility: .visible) {
+        .alert("Force stop the agent?", isPresented: $confirmKill) {
             Button("Force stop", role: .destructive) { store.forceKill(sessionId) }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text("Kills the agent process. Use this when a normal stop doesn't work.")
         }
-        .confirmationDialog("End this session?", isPresented: $confirmEnd, titleVisibility: .visible) {
+        .alert("End this session?", isPresented: $confirmEnd) {
             Button("End session", role: .destructive) { store.endSession(sessionId) }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text("You can resume it later.")
         }

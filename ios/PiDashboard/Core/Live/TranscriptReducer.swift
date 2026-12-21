@@ -20,6 +20,8 @@ struct TranscriptReducer: Sendable {
     private var openAssistantId: String?
     /// Row of a slash command still waiting for its final status, by command.
     private var openCommand: [String: String] = [:]
+    /// Last `!command`; pi echoes it (with its output) as a user message, which is already shown as a bash row.
+    private var lastShellCommand: String?
     /// Assistant row closed early because its tool call was announced before
     /// the message ended; later snapshots of that message still belong to it.
     private var toolClosedAssistantId: String?
@@ -166,6 +168,17 @@ struct TranscriptReducer: Sendable {
             }
             settleCommand("/compact", with: Notice(id: nextId("n"), kind: .marker,
                                                    text: reason.map { "Context compacted · \($0)" } ?? "Context compacted"))
+        case "bash_output":
+            // A `!command` the user ran directly: shown like a bash tool call.
+            let command = data["command"]?.string ?? ""
+            lastShellCommand = command
+            let exit = data["exitCode"]?.int ?? 0
+            var output = data["output"]?.string ?? ""
+            if exit != 0 { output += (output.isEmpty || output.hasSuffix("\n") ? "" : "\n") + "exit code \(exit)" }
+            let id = nextId("sh")
+            closeAssistant()
+            append(.tool(ToolCall(id: id, name: "bash", args: ["command": .string(command)], output: output,
+                                  isError: exit != 0, running: false, durationMs: nil, startedAt: ts)))
         case "session_compact_failed":
             let msg = data["errorMessage"]?.string ?? "Compaction failed"
             settleCommand("/compact", with: Notice(id: nextId("n"), kind: .warning, text: msg))
@@ -212,6 +225,7 @@ struct TranscriptReducer: Sendable {
             // Only add on start; message_end repeats the same user message.
             if final { return }
             let (text, images) = Self.userContent(message["content"])
+            if let cmd = lastShellCommand, images == 0, text.hasPrefix("$ " + cmd) { return }
             append(.user(UserMessage(id: nextId("u"), text: text, imageCount: images,
                                      timestamp: timestamp)))
         case "assistant":

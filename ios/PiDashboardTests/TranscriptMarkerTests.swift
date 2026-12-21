@@ -87,4 +87,19 @@ final class TranscriptMarkerTests: XCTestCase {
         XCTAssertEqual(notices[0].text, "Nothing to compact")
         XCTAssertEqual(notices[1].text, "/compact failed: too small")
     }
+
+    func testShellCommandOutputBecomesABashRow() {
+        var r = TranscriptReducer()
+        r.apply(seq: 1, event: ev("bash_output", ["command": "ls", "exitCode": 2, "output": "no such file\n"]))
+        guard case .tool(let t) = r.items.first else { return XCTFail() }
+        XCTAssertEqual(t.name, "bash")
+        XCTAssertEqual(t.args?["command"]?.string, "ls")
+        XCTAssertEqual(t.output, "no such file\nexit code 2")
+        XCTAssertTrue(t.isError)
+        // pi's echo of the same command as a user message is not shown twice.
+        r.apply(seq: 2, event: ev("message_start", ["message": ["role": "user", "content": "$ ls\nno such file"]]))
+        XCTAssertEqual(r.items.count, 1)
+        r.apply(seq: 3, event: ev("message_start", ["message": ["role": "user", "content": "$ something else"]]))
+        XCTAssertEqual(r.items.count, 2)
+    }
 }
