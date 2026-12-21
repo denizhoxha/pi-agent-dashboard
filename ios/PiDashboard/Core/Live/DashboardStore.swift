@@ -44,6 +44,16 @@ final class DashboardStore {
     private(set) var globalDisplayPrefs: DisplayPrefs?
     /// Extension event groups the server knows (for the view options list).
     private(set) var eventGroups: [DisplayPrefs.EventGroup] = DisplayPrefs.defaultEventGroups
+    /// Tool-call categories plugins declare (shown between Edit / Write and Other).
+    private(set) var toolCategories: [DisplayPrefs.EventGroup] = []
+    private var pluginToolCategory: [String: String] = [:]
+
+    /// Plugins compiled into the web client: their manifests never reach the server's
+    /// REST listing, so their categories are known here. Keep in step with each plugin's
+    /// `package.json` (`toolCallCategories` + tool-renderer `displayCategory`).
+    static let bundledToolCategories: [String: (categories: [DisplayPrefs.EventGroup], tools: [String: String])] = [
+        "subagents": ([.init(id: "agent", label: "Agent", isOn: true)], ["Agent": "agent"]),
+    ]
     /// Folders pinned in the sidebar, and named workspaces grouping folders.
     private(set) var pinnedDirs: [String] = []
     private(set) var workspaces: [Workspace] = []
@@ -418,7 +428,9 @@ final class DashboardStore {
     // MARK: - Display prefs (shared with the web dashboard)
 
     func displayPrefs(_ sessionId: String?) -> DisplayPrefs {
-        let base = globalDisplayPrefs ?? .standard
+        var base = globalDisplayPrefs ?? .standard
+        base.pluginToolCategory = pluginToolCategory
+        base.pluginCategoryDefaults = Dictionary(toolCategories.map { ($0.id, $0.isOn) }) { a, _ in a }
         guard let id = sessionId else { return base }
         return base.merged(with: sessions[id]?.raw["displayPrefsOverride"])
     }
@@ -470,12 +482,37 @@ final class DashboardStore {
         if let r = try? await client.get("/api/preferences/display"), let p = DisplayPrefs(json: r["displayPrefs"]) {
             globalDisplayPrefs = p
         }
+        applyPluginCategories(plugins: try? await client.get("/api/plugins"),
+                              runtime: try? await client.get("/api/plugins/runtime-clients"))
         if let r = try? await client.get("/api/custom-event-groups"), let list = r["groups"]?.array, !list.isEmpty {
             eventGroups = list.compactMap { g in
                 guard let id = g["id"]?.string else { return nil }
                 return .init(id: id, label: g["label"]?.string ?? id, isOn: g["default"]?.bool ?? true)
             }
         }
+    }
+
+    /// Categories from enabled bundled plugins (known table) and runtime plugins (server listing).
+    func applyPluginCategories(plugins: JSONValue?, runtime: JSONValue?) {
+        var categories: [DisplayPrefs.EventGroup] = []
+        var tools: [String: String] = [:]
+        for p in plugins?["plugins"]?.array ?? [] {
+            guard let id = p["id"]?.string, p["status"]?["enabled"]?.bool != false,
+                  let known = Self.bundledToolCategories[id] else { continue }
+            categories += known.categories
+            tools.merge(known.tools) { a, _ in a }
+        }
+        for p in runtime?["plugins"]?.array ?? [] {
+            for c in p["toolCallCategories"]?.array ?? [] {
+                guard let id = c["id"]?.string, !categories.contains(where: { $0.id == id }) else { continue }
+                categories.append(.init(id: id, label: c["label"]?.string ?? id, isOn: c["default"]?.bool ?? true))
+            }
+            for claim in p["claims"]?.array ?? [] where claim["slot"]?.string == "tool-renderer" {
+                if let tool = claim["toolName"]?.string, let cat = claim["displayCategory"]?.string { tools[tool] = cat }
+            }
+        }
+        toolCategories = categories
+        pluginToolCategory = tools
     }
 
     // MARK: - Folders & workspaces
@@ -697,6 +734,8 @@ final class DashboardStore {
                           isError: !ok)
         case "retry_session_error", "archive_session_error":
             toast = Toast(text: frame["error"]?.string ?? "That didn't work.", isError: true)
+        case "plugins_changed":
+            Task { await refreshDisplayPrefs() }
         case "display_prefs_updated":
             if let p = DisplayPrefs(json: frame["prefs"]) { globalDisplayPrefs = p }
         case "pinned_dirs_updated":
