@@ -26,7 +26,8 @@ ASC_OUT="$LINKS" node "$BIN/asc.mjs" testflight --version "$RV" --build "$RB" --
   || { cat "$OUT/testflight.log" >&2; die "TestFlight step failed — see ios/ops/out/testflight.log"; }
 grep -E '^(==>|[A-Z_]+=)' "$OUT/testflight.log"
 # shellcheck disable=SC1090
-. <(sed 's/^\([A-Z_]*\)=\(.*\)$/\1="\2"/' "$LINKS")
+sed 's/^\([A-Z_]*\)=\(.*\)$/\1="\2"/' "$LINKS" >"$WORK/links.sh"   # bash 3.2 cannot source <(…)
+. "$WORK/links.sh"
 
 if [ -n "${RELEASE_TAG:-}" ] && gh release view "$RELEASE_TAG" --repo "$FORK" >/dev/null 2>&1; then
   say "Adding tester links to GitHub release $RELEASE_TAG"

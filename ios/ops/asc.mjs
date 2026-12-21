@@ -18,6 +18,14 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+// Load ~/.appstoreconnect/pigo.env when run directly (lib.sh already exports it).
+try {
+  const envFile = (process.env.PI_ASC_ENV || join(homedir(), ".appstoreconnect/pigo.env")).replace(/^~/, homedir());
+  for (const line of readFileSync(envFile, "utf8").split("\n")) {
+    const m = line.match(/^\s*([A-Z_]+)=(.*)$/);
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/\s+#.*$/, "").trim();
+  }
+} catch { /* no env file: token() reports what is missing */ }
 const STORE = process.env.PI_STORE || resolve(HERE, "../AppStore");
 const META = JSON.parse(readFileSync(join(STORE, "metadata.json"), "utf8"));
 const BUNDLE_ID = process.env.PI_BUNDLE_ID || "com.gitrealm.pimobile";
@@ -85,7 +93,8 @@ async function patchAttrs(type, id, attributes) {
   for (let i = 0; i < 20; i++) {
     try { return await patch(`/v1/${type}/${id}`, { data: { type, id, attributes: attrs } }); }
     catch (e) {
-      const bad = e.errors.map((x) => x.source?.pointer?.split("/").pop()).filter((k) => k && k in attrs);
+      const bad = e.errors.filter((x) => !/missing a required attribute/i.test(x.detail || ""))
+        .map((x) => x.source?.pointer?.split("/").pop()).filter((k) => k && k in attrs);
       if (e.status !== 409 && e.status !== 422 || !bad.length) throw e;
       for (const k of bad) { console.log(`    (skipping attribute Apple rejected: ${k})`); delete attrs[k]; }
     }
@@ -187,7 +196,9 @@ const md5 = (buf) => createHash("md5").update(buf).digest("hex");
 
 async function ensurePricingAndAvailability(appId) {
   const ps = await get(`/v1/apps/${appId}/appPriceSchedule`, { allow: [404] });
-  if (!ps?.data) {
+  // An app always has a schedule object; it is "unset" until it holds a manual price.
+  const prices = ps?.data ? (await get(`/v1/appPriceSchedules/${ps.data.id}/manualPrices?limit=1`, { allow: [404] }))?.data : null;
+  if (!prices?.length) {
     log("setting price: Free");
     const pts = (await get(`/v1/apps/${appId}/appPricePoints?filter[territory]=USA&limit=200`)).data;
     const free = pts.find((p) => Number(p.attributes.customerPrice) === 0);
@@ -223,7 +234,20 @@ async function ensureAppInfo(appId) {
     "violenceCartoonOrFantasy", "violenceRealistic", "violenceRealisticProlongedGraphicOrSadistic"];
   const no = ["gambling", "unrestrictedWebAccess", "lootBox", "messagingAndChat", "parentalControls", "ageAssurance",
     "userGeneratedContent", "advertising", "healthOrWellnessTopics"];
-  await patchAttrs("ageRatingDeclarations", ard.id, Object.fromEntries([...none.map((k) => [k, "NONE"]), ...no.map((k) => [k, false])]));
+  // Apple keeps adding questions; answer any newly required one with "no" (false, else NONE).
+  const attrs = Object.fromEntries([...none.map((k) => [k, "NONE"]), ...no.map((k) => [k, false])]);
+  for (let i = 0; i < 40; i++) {
+    try { await patchAttrs("ageRatingDeclarations", ard.id, attrs); break; }
+    catch (e) {
+      const keys = e.errors.map((x) => x.source?.pointer?.split("/").pop()).filter(Boolean);
+      if (!keys.length || i === 39) throw e;
+      for (const k of keys) {
+        if (!(k in attrs)) { attrs[k] = false; console.log(`    (new age-rating question ${k}: answering no)`); }
+        else if (attrs[k] === false) attrs[k] = "NONE";
+        else throw e;
+      }
+    }
+  }
   await patchAttrs("apps", appId, { contentRightsDeclaration: META.contentRightsDeclaration });
 }
 
