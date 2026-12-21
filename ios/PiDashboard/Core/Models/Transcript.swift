@@ -43,6 +43,10 @@ struct ToolCall: Hashable, Sendable {
     var running: Bool
     var durationMs: Double?
     var startedAt: Date?
+    /// Unified diff the server computed for an edit, when it sends one.
+    var diff: String? = nil
+    /// Images in the tool's result (base64).
+    var images: [ToolImage] = []
 
     /// Short one-line description used in the collapsed row.
     var summary: String {
@@ -52,6 +56,24 @@ struct ToolCall: Hashable, Sendable {
         }
         let text = args.compactText
         return text == "{}" ? "" : text
+    }
+}
+
+struct ToolImage: Hashable, Sendable {
+    var mimeType: String
+    /// Base64. Empty while a large image is still being prepared by the server
+    /// (it then arrives in an `attachment_fitted` event carrying the same id).
+    var data: String
+    var attachmentId: String? = nil
+
+    static func list(from content: JSONValue?) -> [ToolImage] {
+        content?.array?.compactMap { part in
+            guard part["type"]?.string == "image", let mime = part["mimeType"]?.string else { return nil }
+            let data = part["data"]?.string ?? ""
+            let id = part["attachmentId"]?.string
+            guard !data.isEmpty || id != nil else { return nil }
+            return ToolImage(mimeType: mime, data: data, attachmentId: id)
+        } ?? []
     }
 }
 
