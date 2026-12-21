@@ -19,6 +19,19 @@ struct TranscriptReducer: Sendable {
     private var toolClosedAssistantId: String?
     private var counter = 0
 
+    /// The latest turn ended in an error (so "Retry" makes sense).
+    var lastTurnFailed: Bool {
+        for item in items.reversed() {
+            switch item {
+            case .notice(let n): if n.kind == .error { return true }
+            case .assistant(let m): return m.errorMessage != nil
+            case .user: return false
+            case .tool: continue
+            }
+        }
+        return false
+    }
+
     mutating func reset() {
         self = TranscriptReducer()
     }
@@ -62,14 +75,23 @@ struct TranscriptReducer: Sendable {
             }
         case "tool_execution_end", "tool_result":
             let id = data["toolCallId"]?.string ?? ""
-            let output = Self.text(of: data["result"]?["content"] ?? data["content"])
+            // Live events carry `result.content[]`; replayed history has `result` as text.
+            let output = data["result"]?.string
+                ?? Self.text(of: data["result"]?["content"] ?? data["content"])
                 ?? data["result"]?["structuredContent"]?["output"]?.string
                 ?? data["structuredContent"]?["output"]?.string
                 ?? ""
             let isError = data["isError"]?.bool ?? false
             let duration = data["durationMs"]?.double
             let diff = (data["result"]?["details"] ?? data["details"])?["diff"]?.string
-            let images = ToolImage.list(from: data["result"]?["content"] ?? data["content"])
+            // …and replayed history lists images separately as `{data, mimeType}`.
+            var images = ToolImage.list(from: data["result"]?["content"] ?? data["content"])
+            if images.isEmpty, let replayed = data["images"]?.array {
+                images = replayed.compactMap { img in
+                    guard let d = img["data"]?.string, !d.isEmpty, let mime = img["mimeType"]?.string else { return nil }
+                    return ToolImage(mimeType: mime, data: d)
+                }
+            }
             upsertTool(id: id) { t in
                 if !output.isEmpty { t.output = output }
                 if let diff, !diff.isEmpty { t.diff = diff }

@@ -78,4 +78,16 @@ final class DiffTests: XCTestCase {
         XCTAssertEqual(ready.images.first?.data, "QUJD")
         XCTAssertEqual(r.items.count, 1)
     }
+
+    func testReplayedToolEndUsesTextResultAndSeparateImages() {
+        var r = TranscriptReducer()
+        let ev: (String, JSONValue) -> JSONValue = { ["eventType": .string($0), "timestamp": 1, "data": $1] }
+        r.apply(seq: 1, event: ev("tool_execution_start", ["toolCallId": "t1", "toolName": "read", "args": ["path": "a.png"]]))
+        r.apply(seq: 2, event: ev("tool_execution_end", ["toolCallId": "t1", "toolName": "read", "isError": false,
+                                                         "durationMs": 450, "result": "Read image file",
+                                                         "images": [["data": "QUJD", "mimeType": "image/jpeg"]]]))
+        guard case .tool(let t) = r.items[0] else { return XCTFail() }
+        XCTAssertEqual(t.output, "Read image file")
+        XCTAssertEqual(t.images, [ToolImage(mimeType: "image/jpeg", data: "QUJD")])
+    }
 }

@@ -9,6 +9,8 @@ struct ChatView: View {
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmAbort = false
+    @State private var confirmKill = false
+    @State private var confirmEnd = false
     @AppStorage("showThinking") private var showThinking = true
     @AppStorage("showTools") private var showTools = true
     @FocusState private var composerFocused: Bool
@@ -78,6 +80,9 @@ struct ChatView: View {
         .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
+                if session?.status == .ended {
+                    EndedBanner { store.resume(sessionId) } onFork: { store.resume(sessionId, fork: true) }
+                }
                 ForEach(store.pendingPrompts(sessionId)) { prompt in
                     PromptCard(prompt: prompt) { answer in
                         store.answer(prompt, answer: answer)
@@ -127,6 +132,7 @@ struct ChatView: View {
                         newName = session?.name ?? ""
                         renaming = true
                     }
+                    if let s = session { lifecycleMenu(s) }
                     if let s = session {
                         Section(s.cwd) {
                             if let b = s.gitBranch { Label(b, systemImage: "arrow.triangle.branch") }
@@ -147,6 +153,17 @@ struct ChatView: View {
         }
         .confirmationDialog("Stop the agent?", isPresented: $confirmAbort, titleVisibility: .visible) {
             Button("Stop now", role: .destructive) { store.abort(sessionId) }
+            Button("Stop after this turn") { store.stopAfterTurn(sessionId) }
+        }
+        .confirmationDialog("Force stop the agent?", isPresented: $confirmKill, titleVisibility: .visible) {
+            Button("Force stop", role: .destructive) { store.forceKill(sessionId) }
+        } message: {
+            Text("Kills the agent process. Use this when a normal stop doesn't work.")
+        }
+        .confirmationDialog("End this session?", isPresented: $confirmEnd, titleVisibility: .visible) {
+            Button("End session", role: .destructive) { store.endSession(sessionId) }
+        } message: {
+            Text("You can resume it later.")
         }
         .onAppear { store.open(sessionId: sessionId) }
         .task {
@@ -154,6 +171,26 @@ struct ChatView: View {
             loadTimedOut = true
         }
         .onDisappear { store.close(sessionId: sessionId) }
+    }
+
+    @ViewBuilder private func lifecycleMenu(_ s: SessionInfo) -> some View {
+        Section {
+            switch s.status {
+            case .ended:
+                Button("Resume", systemImage: "play") { store.resume(sessionId) }
+                Button("Fork into new session", systemImage: "arrow.triangle.branch") { store.resume(sessionId, fork: true) }
+                Button("Archive", systemImage: "archivebox") { store.archive(sessionId) }
+            case .streaming:
+                Button("Stop after this turn", systemImage: "pause") { store.stopAfterTurn(sessionId) }
+                Button("Force stop…", systemImage: "xmark.octagon", role: .destructive) { confirmKill = true }
+            case .active, .idle:
+                if transcript.lastTurnFailed {
+                    Button("Retry", systemImage: "arrow.clockwise") { store.retry(sessionId) }
+                }
+                Button("Fork into new session", systemImage: "arrow.triangle.branch") { store.resume(sessionId, fork: true) }
+                Button("End session…", systemImage: "stop.circle", role: .destructive) { confirmEnd = true }
+            }
+        }
     }
 
     private var workingLabel: String {
@@ -202,5 +239,33 @@ private struct EmptyConversation: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 120)
+    }
+}
+
+/// Sits above the composer of an ended session.
+private struct EndedBanner: View {
+    let onResume: () -> Void
+    let onFork: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "moon.fill").foregroundStyle(.secondary)
+            Text("This session has ended").font(.subheadline)
+            Spacer(minLength: 4)
+            Menu {
+                Button("Resume", systemImage: "play", action: onResume)
+                Button("Fork into new session", systemImage: "arrow.triangle.branch", action: onFork)
+            } label: {
+                Text("Resume").font(.subheadline.weight(.semibold))
+            } primaryAction: {
+                onResume()
+            }
+            .tint(Theme.ink)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .card(radius: 16)
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
     }
 }
