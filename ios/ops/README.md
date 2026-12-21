@@ -150,6 +150,8 @@ flowchart LR
 | Friends and testers | Send them the **public link** (`TESTFLIGHT_PUBLIC_LINK` in `ios/ops/out/links.env`, also on each GitHub release). It works once Apple approves the first beta build, usually within a day. Later builds are usually approved at once. |
 | Everyone | `07-production.sh --submit`. After App Review approves it, the app is live at `APP_STORE_LINK`. |
 
+**One command from build to App Review:** `ios/ops/08-ship.sh` runs steps 5, 6 and 7 (`--submit --replace-in-review`) and stops at the first step that fails. Don't use the checkout or the simulators while it runs; the gate tests drive them.
+
 To promote the latest release, run:
 ```bash
 ios/ops/07-production.sh            # stage everything and review it in App Store Connect (optional)

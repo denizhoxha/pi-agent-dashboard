@@ -242,12 +242,45 @@ final class DisplayPrefsTests: XCTestCase {
     /// If the server never answers a start (no session, no error), the card doesn't spin forever.
     func testStartingGivesUpWithAMessageWhenNothingComesBack() async throws {
         let (s, _) = store()
-        s.spawnFallbackSeconds = 0.2
+        s.spawnWaitOverride = 0.2
         s.spawnSession(cwd: "/w/repo")
         XCTAssertNotNil(s.spawnStartedAt)
         try await Task.sleep(for: .milliseconds(450))
         XCTAssertNil(s.spawningCwd)
         XCTAssertTrue((s.toast?.text ?? "").contains("didn't hear back"), s.toast?.text ?? "")
+    }
+
+
+    /// A failed start is kept so the starting page can say why and offer Try again.
+    func testFailedStartIsKeptForTheStartingPage() {
+        let (s, sent) = store()
+        s.spawnSession(cwd: "/w/repo")
+        s.handle(["type": "spawn_register_timeout", "cwd": "/w/repo", "timeoutMs": 30000])
+        XCTAssertNil(s.spawningCwd)
+        XCTAssertEqual(s.spawnFailure?.cwd, "/w/repo")
+        XCTAssertTrue(s.spawnFailure?.message.contains("never connected") == true)
+        s.retrySpawn()
+        XCTAssertNil(s.spawnFailure)
+        XCTAssertEqual(s.spawningCwd, "/w/repo")
+        XCTAssertEqual(sent().filter { $0["type"]?.string == "spawn_session" }.count, 2)
+    }
+
+
+    /// A start that timed out under a short dashboard limit can be retried with more time;
+    /// at the dashboard's maximum it is a plain retry. The app's own wait outlasts the dashboard's.
+    func testTimedOutStartOffersMoreTimeAndAppWaitsLongerThanDashboard() {
+        let (s, _) = store()
+        s.spawnSession(cwd: "/w/repo")
+        s.handle(["type": "spawn_register_timeout", "cwd": "/w/repo", "timeoutMs": 30000])
+        XCTAssertEqual(s.spawnFailure?.timedOutAfterMs, 30000)
+        XCTAssertTrue(s.canAllowMoreStartTime)
+
+        s.spawnSession(cwd: "/w/repo")
+        s.handle(["type": "spawn_register_timeout", "cwd": "/w/repo", "timeoutMs": 120000])
+        XCTAssertFalse(s.canAllowMoreStartTime, "already at the dashboard's maximum")
+
+        s.serverStartLimitMs = 120000
+        XCTAssertGreaterThan(s.appStartWaitSeconds, 120, "the app never gives up before the dashboard does")
     }
 
 }
