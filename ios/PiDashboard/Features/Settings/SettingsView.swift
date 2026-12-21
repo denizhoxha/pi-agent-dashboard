@@ -54,7 +54,7 @@ struct SettingsView: View {
                 Text("Also changes the app icon on your Home Screen.")
             }
             Section {
-                NavigationLink { AboutView() } label: { Label("About PiGo", systemImage: "info.circle") }
+                NavigationLink { AboutView() } label: { Label("About PiGo Mobile", systemImage: "info.circle") }
             }
         }
         .scrollContentBackground(.hidden)

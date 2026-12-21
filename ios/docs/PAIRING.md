@@ -1,6 +1,6 @@
-# Pair PiGo with your pi-dashboard
+# Pair PiGo Mobile with your pi-dashboard
 
-PiGo connects to the [pi-dashboard](https://github.com/BlackBeltTechnology/pi-agent-dashboard) that runs on your computer or server. You pair them once; it takes about a minute.
+PiGo Mobile connects to the [pi-dashboard](https://github.com/BlackBeltTechnology/pi-agent-dashboard) that runs on your computer or server. You pair them once; it takes about a minute.
 
 **You need:**
 - pi-dashboard running on your computer ([download the latest desktop version](https://github.com/BlackBeltTechnology/pi-agent-dashboard/releases/latest)).
@@ -9,7 +9,7 @@ PiGo connects to the [pi-dashboard](https://github.com/BlackBeltTechnology/pi-ag
   - your own reverse proxy or tunnel (*Settings ▸ Gateway ▸ Gateway URLs ▸ Add gateway URL*);
   - **Built-in HTTPS** for use on your home network (*Settings ▸ Gateway ▸ Built-in HTTPS*).
 
-Just want to look around first? Tap **Try the demo** on PiGo's first screen. No server needed.
+Just want to look around first? Tap **Try the demo** on PiGo Mobile's first screen. No server needed.
 
 ---
 
@@ -28,19 +28,19 @@ Scroll down to **Connect a device**.
 
 <img src="pairing/dash-2-connect.png" width="720" alt="Connect a device: address list and the one-time QR code (blurred here)">
 
-> Pairing from the same computer? Copy the long pairing link under the QR code instead (copy button on its right), and paste it into PiGo in the next step.
+> Pairing from the same computer? Copy the long pairing link under the QR code instead (copy button on its right), and paste it into PiGo Mobile in the next step.
 
-## 3. Scan it with PiGo
+## 3. Scan it with PiGo Mobile
 
-Open PiGo and tap **Scan QR code** (3), then point the camera at the QR code. Or tap **Paste** if you copied the pairing link.
+Open PiGo Mobile (the **PiGo** icon on your Home Screen) and tap **Scan QR code** (3), then point the camera at the QR code. Or tap **Paste** if you copied the pairing link.
 
-<img src="pairing/phone-1-scan.png" width="300" alt="PiGo first screen with the Scan QR code button">
+<img src="pairing/phone-1-scan.png" width="300" alt="PiGo Mobile first screen with the Scan QR code button">
 
 ## 4. Approve the phone on your computer
 
-PiGo now shows an **8-digit code** (4) and waits.
+PiGo Mobile now shows an **8-digit code** (4) and waits.
 
-<img src="pairing/phone-2-code.png" width="300" alt="PiGo showing the 8-digit approval code">
+<img src="pairing/phone-2-code.png" width="300" alt="PiGo Mobile showing the 8-digit approval code">
 
 On your computer, type that code into **Type the confirmation code shown on the device** (4) and press **Approve**. This check makes sure it's really your phone that is connecting.
 
@@ -48,9 +48,9 @@ On your computer, type that code into **Type the confirmation code shown on the 
 
 ## 5. Done
 
-PiGo connects and shows your sessions, grouped by folder. From now on it reconnects by itself.
+PiGo Mobile connects and shows your sessions, grouped by folder. From now on it reconnects by itself.
 
-<img src="pairing/phone-3-done.png" width="300" alt="PiGo session list after pairing (demo data)">
+<img src="pairing/phone-3-done.png" width="300" alt="PiGo Mobile session list after pairing (demo data)">
 
 ---
 
@@ -59,9 +59,9 @@ PiGo connects and shows your sessions, grouped by folder. From now on it reconne
 | What you see | What to do |
 |---|---|
 | "Code expired" or the QR stops working | Press **Regenerate** under *Connect a device* and scan the new code. |
-| The QR code shows only LOCAL / LAN addresses, or PiGo can't reach the server | The phone needs an HTTPS address. Set one up in the Gateway (see **You need** above), then show the QR again. |
+| The QR code shows only LOCAL / LAN addresses, or PiGo Mobile can't reach the server | The phone needs an HTTPS address. Set one up in the Gateway (see **You need** above), then show the QR again. |
 | The code was typed but nothing happens | Check you typed all 8 digits, within 5 minutes, on the same dashboard the QR came from. |
-| Pairing a second computer | PiGo ▸ **Settings ▸ Pair another server**, then repeat these steps. |
-| Remove a phone | On the dashboard: **Settings ▸ Security ▸ Paired Devices ▸ Revoke**. In PiGo: **Settings ▸ Forget this server**. |
+| Pairing a second computer | PiGo Mobile ▸ **Settings ▸ Pair another server**, then repeat these steps. |
+| Remove a phone | On the dashboard: **Settings ▸ Security ▸ Paired Devices ▸ Revoke**. In PiGo Mobile: **Settings ▸ Forget this server**. |
 
-PiGo talks only to the servers you pair, over encrypted connections, and checks the server's identity on every connection. See the [privacy policy](../AppStore/PRIVACY.md).
+PiGo Mobile talks only to the servers you pair, over encrypted connections, and checks the server's identity on every connection. See the [privacy policy](../AppStore/PRIVACY.md).

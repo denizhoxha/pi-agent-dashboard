@@ -1,6 +1,6 @@
-# PiGo: daily operator manual
+# PiGo Mobile: daily operator manual
 
-This manual shows how to keep PiGo (`main`) up to date with upstream pi-dashboard without breaking the app, and how to ship a release afterwards. All of it runs from your Mac with the scripts in this folder.
+This manual shows how to keep PiGo Mobile (`main`) up to date with upstream pi-dashboard without breaking the app, and how to ship a release afterwards. All of it runs from your Mac with the scripts in this folder.
 
 ## The branches
 
@@ -10,13 +10,13 @@ flowchart LR
   D -- "02-assess.sh<br/>trial merge + tests" --> R{verdict}
   R -- "GREEN / YELLOW+SAFE" --> P["sync PR → main<br/>03-open-pr.sh + 04-merge.sh"]
   R -- "RED / YELLOW+BREAKING" --> X["draft PR<br/>owner decides"]
-  P --> M["main = PiGo<br/>(default branch)"]
+  P --> M["main = PiGo Mobile<br/>(default branch)"]
   M -- 05-release.sh --> T["GitHub release<br/>mobile-vX.Y.Z"]
 ```
 
 | Branch | What it is | Who writes to it |
 |---|---|---|
-| `main` | PiGo: upstream plus `ios/`. The default branch. | Only PRs: sync PRs, release PRs, app feature PRs |
+| `main` | PiGo Mobile: upstream plus `ios/`. The default branch. | Only PRs: sync PRs, release PRs, app feature PRs |
 | `develop` | An exact copy of upstream `develop` | Only `01-sync.sh` (fast-forward). Never commit here. |
 | `sync/upstream-<date>-<sha>` | One sync PR | `03-open-pr.sh` |
 | `release/mobile-vX.Y.Z` | One version-bump PR | `05-release.sh` |
@@ -144,7 +144,7 @@ flowchart LR
   P --> A["App Review"] --> S["App Store<br/>auto-release on approval"]
 ```
 
-| Who | How they get PiGo |
+| Who | How they get PiGo Mobile |
 |---|---|
 | You, on your iPhone or iPad | Install **TestFlight** from the App Store and sign in with the developer Apple ID. Every new build appears there automatically. |
 | Friends and testers | Send them the **public link** (`TESTFLIGHT_PUBLIC_LINK` in `ios/ops/out/links.env`, also on each GitHub release). It works once Apple approves the first beta build, usually within a day. Later builds are usually approved at once. |

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// App Store Connect API client for the PiGo release scripts. Zero dependencies.
+// App Store Connect API client for the PiGo Mobile release scripts. Zero dependencies.
 //
 //   node ios/ops/asc.mjs check
 //   node ios/ops/asc.mjs wait-build  --version 1.0.1 --build 3 [--timeout 3600]
@@ -379,7 +379,7 @@ try {
   switch (cmd) {
     case "check": out("APP_ID", a.id); out("APP_NAME", a.attributes.name); console.log("RESULT: OK"); break;
     case "wait-build": needVB(); await waitBuild(a.id, version, build, Number(opt("timeout", 3600))); console.log("RESULT: BUILD_READY"); break;
-    case "testflight": needVB(); await testflight(a.id, version, build, opt("notes") ? readFileSync(opt("notes"), "utf8").trim().slice(0, 4000) : `PiGo ${version} (${build})`); break;
+    case "testflight": needVB(); await testflight(a.id, version, build, opt("notes") ? readFileSync(opt("notes"), "utf8").trim().slice(0, 4000) : `PiGo Mobile ${version} (${build})`); break;
     case "production": needVB(); await production(a.id, version, build, opt("submit") === true); break;
     case "status": await status(a.id); break;
     case "invite": {
