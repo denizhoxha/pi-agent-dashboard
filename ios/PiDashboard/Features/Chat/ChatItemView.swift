@@ -42,8 +42,39 @@ enum ChatRow: Identifiable, Hashable {
         var turnStart: Date?
 
         func hasContent(_ m: AssistantMessage) -> Bool { !m.text.isEmpty || m.errorMessage != nil }
+        /// Unfolded: the model's messages stay in the conversation; each run of tool calls
+        /// between them becomes its own small group, named after what precedes it.
+        func flushUnfolded() {
+            var runAnchor = anchor
+            var run: [ChatItem] = []
+            func flushRun() {
+                if !run.isEmpty { rows.append(.activity(id: "activity-" + runAnchor, steps: run)) }
+                run = []
+            }
+            for item in turn {
+                switch item {
+                case .tool(let t):
+                    if prefs.showsTool(t.name) { run.append(item) }
+                case .assistant(let m) where hasContent(m):
+                    flushRun()
+                    rows.append(.item(item))
+                    runAnchor = m.id
+                case .assistant(let m) where showThinking && !m.thinking.isEmpty:
+                    run.append(item)   // reasoning between tool calls stays with them
+                default:
+                    break
+                }
+            }
+            flushRun()
+            if case .assistant(let last)? = turn.last, !last.streaming, hasContent(last),
+               let end = turnEnd(turn, final: last, start: turnStart, prefs: prefs, cwd: cwd) {
+                rows.append(end)
+            }
+        }
+
         func flushTurn(last: Bool = false) {
             defer { turn = [] }
+            if !prefs.foldInterim { flushUnfolded(); return }
             // The final answer is the last assistant text with no tool call after it.
             var finalIndex: Int?
             for (i, item) in turn.enumerated().reversed() {
@@ -474,7 +505,7 @@ struct ActivityGroupView: View {
         case .notes(let notes):
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(notes, id: \.id) { m in
-                    if showThinking, !m.thinking.isEmpty { ThinkingView(message: m, startOpen: expanded && live) }
+                    if showThinking, !m.thinking.isEmpty { ThinkingView(message: m, startOpen: expanded) }
                     if !m.text.isEmpty { MarkdownText(text: m.text).font(.subheadline) }
                     if let err = m.errorMessage {
                         Label(err, systemImage: "exclamationmark.circle.fill")

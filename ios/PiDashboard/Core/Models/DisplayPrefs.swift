@@ -11,6 +11,11 @@ struct DisplayPrefs: Equatable, Sendable {
     /// plugin category's default when nothing is stored. Filled in by the store.
     var pluginToolCategory: [String: String] = [:]
     var pluginCategoryDefaults: [String: Bool] = [:]
+    /// This device only (the web has no such option): fold the model's in-between messages
+    /// into the "Worked" card so the final answer sits right under the question.
+    var foldInterim = true
+    static let foldInterimKey = "foldInterimMessages"
+    func folding(_ fold: Bool) -> DisplayPrefs { var p = self; p.foldInterim = fold; return p }
 
     /// The web client's fallback when the server has no global prefs yet.
     static let standard = DisplayPrefs(values: [
@@ -109,25 +114,27 @@ struct DisplayPrefs: Equatable, Sendable {
     struct Row: Identifiable {
         let key: String
         let label: String
+        /// One line on what the option shows or hides.
+        var detail = ""
         /// Shown under rows that only change the web dashboard.
         var webOnly = false
         var id: String { key }
     }
 
     static let rows: [Row] = [
-        Row(key: "tokenStatsBar", label: "Token stats bar"),
-        Row(key: "contextUsageBar", label: "Context usage bar"),
-        Row(key: "reasoning", label: "Reasoning blocks"),
-        Row(key: "keepReasoningOpenUntilTurnEnds", label: "Keep reasoning open until turn ends"),
-        Row(key: "reasoningInlineFlow", label: "Inline reasoning flow"),
-        Row(key: "chatMotion", label: "Fluid chat motion"),
-        Row(key: "toolGroupDefaultCollapsed", label: "Keep tool groups collapsed"),
-        Row(key: "toolResults", label: "Tool result bodies"),
-        Row(key: "turnMetadata", label: "Turn metadata"),
-        Row(key: "changeSummaryTable", label: "Per-turn change summary"),
-        Row(key: "showOutOfCwdSessionDiffs", label: "Show out-of-workspace diffs"),
-        Row(key: "reserveProcessLineAtIdle", label: "Reserve process line at idle", webOnly: true),
-        Row(key: "debugTools", label: "Debug events", webOnly: true),
+        Row(key: "tokenStatsBar", label: "Token stats bar", detail: "Tokens in / out and cost under the session title."),
+        Row(key: "contextUsageBar", label: "Context usage bar", detail: "The context ring and percentage in the header and session list."),
+        Row(key: "reasoning", label: "Reasoning blocks", detail: "The model's thoughts (\u{201C}Thought\u{201D}) in the conversation."),
+        Row(key: "keepReasoningOpenUntilTurnEnds", label: "Keep reasoning open until turn ends", detail: "Keeps the thoughts open while the answer is being written."),
+        Row(key: "reasoningInlineFlow", label: "Inline reasoning flow", detail: "Shows long thoughts in full instead of a scrolling box."),
+        Row(key: "chatMotion", label: "Fluid chat motion", detail: "Animates opening and closing sections."),
+        Row(key: "toolGroupDefaultCollapsed", label: "Keep tool groups collapsed", detail: "Starts every \u{201C}Worked\u{201D} card folded, even for the newest turn."),
+        Row(key: "toolResults", label: "Tool result bodies", detail: "Live output under a running command."),
+        Row(key: "turnMetadata", label: "Turn metadata", detail: "Model and duration under each answer."),
+        Row(key: "changeSummaryTable", label: "Per-turn change summary", detail: "The files a turn changed, with lines added and removed."),
+        Row(key: "showOutOfCwdSessionDiffs", label: "Show out-of-workspace diffs", detail: "Also lists changed files outside the project folder."),
+        Row(key: "reserveProcessLineAtIdle", label: "Reserve process line at idle", detail: "Keeps the process line on web session cards when idle.", webOnly: true),
+        Row(key: "debugTools", label: "Debug events", detail: "Raw debug events in the web chat.", webOnly: true),
     ]
 
     static let notifyLevels: [(id: String, label: String)] = [

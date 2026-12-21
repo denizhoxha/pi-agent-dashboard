@@ -146,4 +146,26 @@ final class DisplayPrefsTests: XCTestCase {
         XCTAssertTrue(s.displayPrefs(nil).merged(with: ["toolCalls": ["agent": false]]).showsTool("Agent"))
     }
 
+
+    /// The View options preview must visibly react to every option that changes the phone's chat.
+    func testPreviewSampleReactsToEachPhoneOption() {
+        func ids(_ override: JSONValue) -> [String] {
+            let rows = DisplayPrefsPreview.rows(DisplayPrefs.standard.merged(with: ["reasoning": true]).merged(with: override))
+            return rows.flatMap { row -> [String] in
+                switch row {
+                case .activity(let id, let steps): return [id] + steps.map(\.id)
+                case .turnEnd(let id, let meta, let files): return [id, "meta:\(meta ?? "-")"] + files.map(\.path)
+                default: return [row.id]
+                }
+            }
+        }
+        let base = ids([:])
+        for change: JSONValue in [["reasoning": false], ["turnMetadata": false], ["changeSummaryTable": false],
+                                  ["showOutOfCwdSessionDiffs": true], ["notifyMinLevel": "errors"],
+                                  ["toolCalls": ["read": false]], ["toolCalls": ["bash": false]],
+                                  ["toolCalls": ["edit": false]], ["toolCalls": ["generic": false]]] {
+            XCTAssertNotEqual(ids(change), base, "preview doesn't show \(change)")
+        }
+    }
+
 }

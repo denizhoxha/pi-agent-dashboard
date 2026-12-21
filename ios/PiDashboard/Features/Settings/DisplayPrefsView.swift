@@ -9,8 +9,9 @@ struct DisplayPrefsView: View {
     let sessionId: String?
     @Environment(\.dismiss) private var dismiss
     @State private var savingGlobal = false
+    @AppStorage(DisplayPrefs.foldInterimKey) private var foldInterim = true
 
-    private var prefs: DisplayPrefs { store.displayPrefs(sessionId) }
+    private var prefs: DisplayPrefs { store.displayPrefs(sessionId).folding(foldInterim) }
     private var global: DisplayPrefs { store.globalDisplayPrefs ?? .standard }
     private var override: JSONValue? { sessionId.flatMap { store.displayOverride($0) } }
 
@@ -18,7 +19,7 @@ struct DisplayPrefsView: View {
         Form {
             Section {
                 ForEach(DisplayPrefs.rows) { row in
-                    toggle(row.label, caption: row.webOnly ? "Web dashboard only" : nil,
+                    toggle(row.label, caption: row.webOnly ? "Web dashboard only · " + row.detail : row.detail,
                            isOn: prefs.bool(row.key), changed: differs(row.key)) { set(row.key, to: .bool($0)) }
                 }
                 Picker(selection: Binding(get: { prefs.notifyMinLevel }, set: { set("notifyMinLevel", to: .string($0)) })) {
@@ -31,6 +32,11 @@ struct DisplayPrefsView: View {
                     Text("Shared with the web dashboard. A session can override these from its ⋯ menu.")
                 }
             }
+            Section {
+                toggle("Fold in-between messages into “Worked”",
+                       caption: "Off: the model's messages stay in the conversation and only the tool calls between them are grouped. On: they fold into the Worked card, so the final answer sits right under your question.",
+                       isOn: foldInterim, changed: false) { foldInterim = $0 }
+            } header: { Text("On this device") }
             Section {
                 ForEach(store.eventGroups) { g in
                     toggle(g.label, caption: "Web dashboard only",
@@ -66,6 +72,15 @@ struct DisplayPrefsView: View {
             }
         }
         .tint(Theme.accent)
+        // A live sample under the options: every switch changes it right away.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            DisplayPrefsPreview(prefs: prefs)
+                .frame(height: previewHeight)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
+                .background(.bar)
+        }
         .disabled(savingGlobal)
         .navigationTitle(sessionId == nil ? "Chat display" : "View options")
         .navigationBarTitleDisplayMode(.inline)
@@ -82,6 +97,9 @@ struct DisplayPrefsView: View {
         let plugins: [(id: String, label: String)] = store.toolCategories.map { ($0.id, $0.label) }
         return Array(core[..<(core.count - 1)]) + plugins + [core[core.count - 1]]
     }
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var previewHeight: CGFloat { sizeClass == .regular ? 280 : 250 }
 
     private func set(_ key: String, sub: String? = nil, to value: JSONValue) {
         if let sessionId { store.setSessionDisplayPref(sessionId, key: key, sub: sub, to: value) }
@@ -105,15 +123,15 @@ struct DisplayPrefsView: View {
     }
 
     private func label(_ text: String, caption: String? = nil, changed: Bool) -> some View {
-        HStack(spacing: 6) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
                 Text(text)
-                if let caption { Text(caption).font(.caption).foregroundStyle(.secondary) }
+                if changed {
+                    Circle().fill(Theme.alert).frame(width: 7, height: 7)
+                        .accessibilityLabel("Changed for this session")
+                }
             }
-            if changed {
-                Circle().fill(Theme.alert).frame(width: 7, height: 7)
-                    .accessibilityLabel("Changed for this session")
-            }
+            if let caption, !caption.isEmpty { Text(caption).font(.caption).foregroundStyle(.secondary) }
         }
     }
 
