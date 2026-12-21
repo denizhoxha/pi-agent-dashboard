@@ -128,6 +128,8 @@ enum DemoScript {
             "type": "select", "question": "Which version should the release notes cover?",
             "options": ["1.4.0 (unreleased)", "1.3.2 (patch)"]]])
         store.markDemoReplayed([done, running, asking, ended])
+        // The demo shows the model's reasoning, so its thoughts are part of the tour.
+        store.handle(["type": "display_prefs_updated", "prefs": ["reasoning": true]])
     }
 
     // MARK: - Commands
@@ -144,27 +146,7 @@ enum DemoScript {
             store.handle(user(sid, text))
             store.handle(["type": "session_updated", "sessionId": .string(sid),
                           "updates": ["status": "streaming", "lastActivityAt": ms(0)]])
-            Task {
-                try? await Task.sleep(for: .milliseconds(700))
-                let id = "d\(Int.random(in: 1000...9999))"
-                store.handle(event(sid, "tool_execution_start", ["toolCallId": .string(id), "toolName": "read",
-                                                                 "args": ["path": "README.md"]]))
-                try? await Task.sleep(for: .milliseconds(600))
-                store.handle(event(sid, "tool_execution_end", ["toolCallId": .string(id), "toolName": "read",
-                                                               "isError": false, "durationMs": 5,
-                                                               "result": ["content": [["type": "text", "text": "# weather-app"]]]]))
-                let reply = "This is the **demo**, so nothing really ran. Connected to your own pi-dashboard, " +
-                    "the agent would now work on:\n\n> \(text)"
-                var partial = ""
-                for word in reply.split(separator: " ") {
-                    partial += (partial.isEmpty ? "" : " ") + word
-                    store.handle(assistant(sid, partial, final: false))
-                    try? await Task.sleep(for: .milliseconds(35))
-                }
-                store.handle(assistant(sid, reply))
-                store.handle(["type": "session_updated", "sessionId": .string(sid),
-                              "updates": ["status": "idle", "currentTool": .null]])
-            }
+            Task { await streamReply(to: text, sid: sid, store: store) }
         case "prompt_response":
             let answer = message["answer"]?.string ?? "nothing"
             store.handle(["type": "prompt_dismiss", "sessionId": .string(sid), "promptId": message["promptId"] ?? .null])
@@ -177,6 +159,50 @@ enum DemoScript {
         default:
             break
         }
+    }
+
+    /// A reply that streams the way a real agent does: reasoning, a tool call, more
+    /// reasoning, then the answer word by word.
+    private static func streamReply(to text: String, sid: String, store: DashboardStore) async {
+        func stream(_ full: String, step: Int = 2, every: Int = 30, _ make: (String) -> JSONValue) async {
+            let words = full.split(separator: " ", omittingEmptySubsequences: false)
+            var shown = 0
+            while shown < words.count {
+                shown = min(words.count, shown + step)
+                store.handle(make(words[..<shown].joined(separator: " ")))
+                try? await Task.sleep(for: .milliseconds(every))
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(400))
+        let plan = """
+            The user wants me to look at this. Let me pick a sensible first step: read the README to see what the project is.
+
+            Things worth checking:
+            - what the app does and who it is for
+            - how it is built and tested
+            - whether there are open TODOs in the docs
+            - which parts changed most recently
+
+            Reading the README first is cheapest; it usually answers the first two. Then I can decide whether to look at the source or the tests next, and keep the answer short.
+            """
+        // Reasoning streams at a model's pace (a few seconds), like the real thing.
+        await stream(plan, step: 2, every: 70) { assistant(sid, "", thinking: $0, final: false) }
+        store.handle(assistant(sid, "", thinking: plan))
+        let id = "d\(Int.random(in: 1000...9999))"
+        store.handle(event(sid, "tool_execution_start", ["toolCallId": .string(id), "toolName": "read",
+                                                         "args": ["path": "README.md"]]))
+        try? await Task.sleep(for: .milliseconds(600))
+        store.handle(event(sid, "tool_execution_end", ["toolCallId": .string(id), "toolName": "read",
+                                                       "isError": false, "durationMs": 5,
+                                                       "result": ["content": [["type": "text", "text": "# weather-app"]]]]))
+        let think = "It's the weather app. In the demo nothing really runs, so I'll explain that."
+        await stream(think, step: 1, every: 90) { assistant(sid, "", thinking: $0, final: false) }
+        let reply = "This is the **demo**, so nothing really ran. Connected to your own pi-dashboard, " +
+            "the agent would now work on:\n\n> \(text)"
+        await stream(reply, step: 1, every: 35) { assistant(sid, $0, thinking: think, final: false) }
+        store.handle(assistant(sid, reply, thinking: think))
+        store.handle(["type": "session_updated", "sessionId": .string(sid),
+                      "updates": ["status": "idle", "currentTool": .null]])
     }
 
     private static func spawn(_ message: JSONValue, in store: DashboardStore) {

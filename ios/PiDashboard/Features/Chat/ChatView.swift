@@ -6,6 +6,9 @@ struct ChatView: View {
     @State private var draft = ""
     @State private var delivery: DashboardStore.Delivery = .steer
     @State private var followBottom = true
+    /// The user was at the latest message when the turn ended (sentinel may be off screen
+    /// for a moment while the folding thought shortens the content).
+    @State private var nearBottom = true
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmAbort = false
@@ -13,7 +16,6 @@ struct ChatView: View {
     @State private var confirmEnd = false
     @State private var showViewOptions = false
     @AppStorage(DisplayPrefs.foldInterimKey) private var foldInterim = true
-    @FocusState private var composerFocused: Bool
     @State private var loadTimedOut = false
     @State private var images: [PromptImage] = []
     @State private var files: [PromptFile] = []
@@ -58,11 +60,11 @@ struct ChatView: View {
                                     })
                             .id(row.id)
                     }
-                    if isWorking {
+                    if isWorking, !Self.thoughtStreaming(rows, prefs: prefs) {
                         WorkingIndicator(label: workingLabel)
                     }
                     Color.clear.frame(height: 1).id("bottom")
-                        .onAppear { followBottom = true }
+                        .onAppear { followBottom = true; nearBottom = true }
                         .onDisappear { followBottom = false }
                 }
                 .padding(.horizontal, 16)
@@ -75,7 +77,15 @@ struct ChatView: View {
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
             .onChange(of: transcript.items.last) { _, _ in
+                nearBottom = followBottom
                 if followBottom { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            // When a turn ends its thought folds and the content gets shorter; keep the
+            // latest message on screen instead of leaving the view in empty space.
+            .onChange(of: isWorking) { _, working in
+                if !working, followBottom || nearBottom {
+                    DispatchQueue.main.async { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
             }
             .overlay(alignment: .bottom) {
                 if !followBottom, !transcript.items.isEmpty {
@@ -134,7 +144,7 @@ struct ChatView: View {
                         store.answer(prompt, answer: nil, cancelled: true)
                     }
                 }
-                Composer(text: $draft, delivery: $delivery, focused: $composerFocused,
+                Composer(text: $draft, delivery: $delivery,
                          isWorking: isWorking,
                          isEnded: session?.status == .ended,
                          model: session?.model,
@@ -284,6 +294,21 @@ struct ChatView: View {
         }
     }
 
+    /// The last row is reasoning being written right now: it says "Thinking…" itself.
+    static func thoughtStreaming(_ rows: [ChatRow], prefs: DisplayPrefs) -> Bool {
+        guard prefs.bool("reasoning") else { return false }
+        func live(_ item: ChatItem?) -> Bool {
+            guard case .assistant(let m)? = item else { return false }
+            return m.streaming && m.text.isEmpty && !m.thinking.isEmpty
+        }
+        switch rows.last {
+        case .item(let item): return live(item)
+        // Inside an open Working card (folded cards don't show it, so keep the indicator).
+        case .activity(_, let steps): return live(steps.last) && !prefs.bool("toolGroupDefaultCollapsed")
+        default: return false
+        }
+    }
+
     private var subtitle: String {
         guard let s = session else { return "" }
         var parts: [String] = []
@@ -353,13 +378,11 @@ private struct TokenStatsStrip: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Label(Self.short(session.tokensIn), systemImage: "arrow.up").help("Tokens in")
-            Label(Self.short(session.tokensOut), systemImage: "arrow.down").help("Tokens out")
-            if session.cost > 0 { Text(String(format: "$%.2f", session.cost)) }
+            Text("\(Self.short(session.tokensIn)) in · \(Self.short(session.tokensOut)) out"
+                 + (session.cost > 0 ? String(format: " · $%.2f", session.cost) : ""))
         }
         .font(.caption2.monospacedDigit())
         .foregroundStyle(.secondary)
-        .labelStyle(.titleAndIcon)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(.regularMaterial, in: Capsule())
@@ -367,6 +390,8 @@ private struct TokenStatsStrip: View {
         .padding(.top, 4)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+        .accessibilityLabel("Tokens used by this session: \(Self.short(session.tokensIn)) in, \(Self.short(session.tokensOut)) out" + (session.cost > 0 ? String(format: ", cost $%.2f", session.cost) : ""))
+        .accessibilityIdentifier("token-stats")
     }
 
     static func short(_ n: Double) -> String {

@@ -122,11 +122,11 @@ struct DisplayPrefs: Equatable, Sendable {
     }
 
     static let rows: [Row] = [
-        Row(key: "tokenStatsBar", label: "Token stats bar", detail: "Tokens in / out and cost under the session title."),
+        Row(key: "tokenStatsBar", label: "Token stats bar", detail: "The session's tokens (in / out) and cost under its title."),
         Row(key: "contextUsageBar", label: "Context usage bar", detail: "The context ring and percentage in the header and session list."),
         Row(key: "reasoning", label: "Reasoning blocks", detail: "The model's thoughts (\u{201C}Thought\u{201D}) in the conversation."),
-        Row(key: "keepReasoningOpenUntilTurnEnds", label: "Keep reasoning open until turn ends", detail: "Keeps the thoughts open while the answer is being written."),
-        Row(key: "reasoningInlineFlow", label: "Inline reasoning flow", detail: "Shows long thoughts in full instead of a scrolling box."),
+        Row(key: "keepReasoningOpenUntilTurnEnds", label: "Keep reasoning open until turn ends", detail: "Keeps the live thought open while the answer is being written; it folds when done."),
+        Row(key: "reasoningInlineFlow", label: "Inline reasoning flow", detail: "An opened thought shows in full instead of a scrolling box."),
         Row(key: "chatMotion", label: "Fluid chat motion", detail: "Animates opening and closing sections."),
         Row(key: "toolGroupDefaultCollapsed", label: "Keep tool groups collapsed", detail: "Starts every \u{201C}Worked\u{201D} card folded, even for the newest turn."),
         Row(key: "toolResults", label: "Tool result bodies", detail: "Live output under a running command."),

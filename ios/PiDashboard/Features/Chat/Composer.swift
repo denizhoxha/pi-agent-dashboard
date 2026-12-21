@@ -6,7 +6,6 @@ import SwiftUI
 struct Composer: View {
     @Binding var text: String
     @Binding var delivery: DashboardStore.Delivery
-    var focused: FocusState<Bool>.Binding
     let isWorking: Bool
     let isEnded: Bool
     var model: String?
@@ -28,22 +27,11 @@ struct Composer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !images.isEmpty || !files.isEmpty { AttachmentStrip(images: $images, files: $files) }
-            TextField(placeholder, text: $text, axis: .vertical)
-                .lineLimit(1...8)
-                // Hardware keyboard: Return sends, Shift+Return adds a line. (Key presses only come
-                // from hardware keyboards; the on-screen Return still types a newline.)
-                .onKeyPress(.return, phases: .down) { press in
-                    if press.modifiers.contains(.shift) { return .ignored }
-                    if canSend { onSend() }
-                    return .handled
-                }
-                // Commands and shell lines must reach the agent exactly as typed.
-                .autocorrectionDisabled(text.hasPrefix("/") || text.hasPrefix("!"))
-                .textInputAutocapitalization(text.hasPrefix("/") || text.hasPrefix("!") ? .never : .sentences)
-                .focused(focused)
-                .font(.body)
-                .tint(Theme.accent)
-                .padding(.horizontal, 4)
+            ComposerTextView(text: $text, placeholder: placeholder,
+                             plain: text.hasPrefix("/") || text.hasPrefix("!")) {
+                if canSend { onSend() }
+            }
+            .padding(.horizontal, 4)
             HStack(spacing: 8) {
                 Menu {
                     Button { showPhotos = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
@@ -161,6 +149,7 @@ struct Composer: View {
             }
             .disabled(!canSend)
             .accessibilityLabel("Send")
+            .accessibilityIdentifier("send")
         }
     }
 

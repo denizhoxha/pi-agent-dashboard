@@ -60,7 +60,9 @@ enum ChatRow: Identifiable, Hashable {
                     rows.append(.item(item))
                     runAnchor = m.id
                 case .assistant(let m) where showThinking && !m.thinking.isEmpty:
-                    run.append(item)   // reasoning between tool calls stays with them
+                    flushRun()
+                    rows.append(.item(item))   // the model's reasoning reads as part of the conversation
+                    runAnchor = m.id
                 default:
                     break
                 }
@@ -81,12 +83,19 @@ enum ChatRow: Identifiable, Hashable {
                 if case .tool = item { break }
                 if case .assistant(let m) = item, hasContent(m) { finalIndex = i; break }
             }
-            // A running turn may call another tool after this text; showing it as the answer
-            // and then folding it away made the chat flash at every step. It stays in the live
-            // step list and moves out once the turn ends (unless groups are kept collapsed).
-            if last, live, !prefs.bool("toolGroupDefaultCollapsed") { finalIndex = nil }
-            // Steps: tool calls and interim notes. Reasoning-only and error-only messages
-            // (failed attempts) are left out; errors are shown once, below.
+            let keepCollapsed = prefs.bool("toolGroupDefaultCollapsed")
+            let doesWork = turn.contains { if case .tool(let t) = $0 { return prefs.showsTool(t.name) }; return false }
+            if last, live, case .assistant(let m)? = turn.last, m.streaming {
+                // While a turn runs, the message being written stays where it will be read:
+                // inside the open Worked card once there is work (so notes don't flash up as the
+                // answer and fold away at the next tool call), outside it when the card is kept
+                // folded (so it can still be watched).
+                finalIndex = doesWork && !keepCollapsed ? nil : turn.count - 1
+            } else if last, live, doesWork, !keepCollapsed {
+                finalIndex = nil
+            }
+            // Steps: tool calls, notes and reasoning. Error-only messages (failed attempts)
+            // are left out; errors are shown once, below.
             let steps = turn[..<(finalIndex ?? turn.count)].filter { step in
                 switch step {
                 case .tool(let t): prefs.showsTool(t.name)
@@ -94,8 +103,11 @@ enum ChatRow: Identifiable, Hashable {
                 default: false
                 }
             }
-            if !steps.isEmpty {
+            // A card is for work. Thoughts and notes with no tool call are just messages.
+            if steps.contains(where: { if case .tool = $0 { return true }; return false }) {
                 rows.append(.activity(id: "activity-" + anchor, steps: Array(steps)))
+            } else {
+                rows.append(contentsOf: steps.map { .item($0) })
             }
             if let finalIndex {
                 rows.append(contentsOf: turn[finalIndex...].filter { item in
@@ -106,8 +118,6 @@ enum ChatRow: Identifiable, Hashable {
                    let end = turnEnd(turn, final: last, start: turnStart, prefs: prefs, cwd: cwd) {
                     rows.append(end)
                 }
-            } else if showThinking, case .assistant(let m)? = turn.last, m.streaming, !m.thinking.isEmpty, m.text.isEmpty {
-                rows.append(.item(.assistant(m)))   // reasoning as it streams
             }
         }
         for item in items {
@@ -227,7 +237,7 @@ struct ChatRowView: View {
             ActivityGroupView(steps: steps, live: live, showThinking: showThinking, startExpanded: expandWork)
         case .item(.user(let m)): UserBubble(message: m, onSendAgain: onSendAgain)
         case .item(.assistant(let m)):
-            AssistantBlock(message: m, showThinking: showThinking, thoughtOpen: latest, onRetry: onRetry)
+            AssistantBlock(message: m, showThinking: showThinking, onRetry: onRetry)
         case .item(.tool(let t)):
             ActivityGroupView(steps: [.tool(t)], live: live, showThinking: showThinking, startExpanded: latest)
         case .item(.notice(let n)) where n.kind == .gap:
@@ -313,13 +323,12 @@ struct UserBubble: View {
 struct AssistantBlock: View {
     let message: AssistantMessage
     let showThinking: Bool
-    var thoughtOpen = false
     var onRetry: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if showThinking && !message.thinking.isEmpty {
-                ThinkingView(message: message, startOpen: thoughtOpen)
+                ThinkingView(message: message)
             }
             if !message.text.isEmpty {
                 MarkdownText(text: message.text)
@@ -332,42 +341,49 @@ struct AssistantBlock: View {
     }
 }
 
-/// The model's reasoning. Open while it streams (and in the newest turn); it grows
-/// downward in place, so nothing above it reflows as tokens arrive.
+/// The model's reasoning. Folded by default; while it streams it shows in a small box of a
+/// fixed height that stays on its newest line (the chat never moves with it), and folds again
+/// by itself once it is complete — unless it was opened by hand.
 struct ThinkingView: View {
     let message: AssistantMessage
-    @State private var expanded: Bool
+    @State private var openedByHand = false
+    @State private var contentHeight: CGFloat = 0
     @Environment(\.displayPrefs) private var prefs
 
-    init(message: AssistantMessage, startOpen: Bool = false) {
-        self.message = message
-        _expanded = State(initialValue: startOpen)
-    }
+    /// Height of the live box (about six lines) and of an opened finished thought.
+    static let liveHeight: CGFloat = 112
+    static let openHeight: CGFloat = 260
+
+    init(message: AssistantMessage) { self.message = message }
 
     var body: some View {
-        // Streaming reasoning stays open; "Keep reasoning open until turn ends" keeps it
-        // open while the answer text streams too.
+        // "Keep reasoning open until turn ends" keeps it open while the answer streams too.
         let live = message.streaming && (message.text.isEmpty || prefs.bool("keepReasoningOpenUntilTurnEnds"))
+        let open = openedByHand || live
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                withChatMotion(prefs) { expanded.toggle() }
+                withChatMotion(prefs) { openedByHand.toggle() }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkle").font(.caption)
                     Text(live ? "Thinking…" : "Thought").font(.subheadline)
+                        .accessibilityIdentifier(live ? "chat-thinking" : "chat-thought")
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
-                        .rotationEffect(.degrees(expanded || live ? 90 : 0))
+                        .rotationEffect(.degrees(open ? 90 : 0))
                 }
                 .foregroundStyle(.secondary)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if expanded || live {
+            .accessibilityIdentifier("thought-toggle")
+            if open {
                 HStack(alignment: .top, spacing: 12) {
                     Capsule().fill(Theme.stroke).frame(width: 3)
-                    reasoning
+                    reasoning(cap: live ? Self.liveHeight : Self.openHeight)
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("thought-body")
             }
         }
     }
@@ -381,18 +397,27 @@ struct ThinkingView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// "Inline reasoning flow" shows all of it; otherwise long reasoning sits in a
-    /// capped box that keeps its newest lines in view (like the web's 400px block).
-    @ViewBuilder private var reasoning: some View {
-        if prefs.bool("reasoningInlineFlow") {
+    /// "Inline reasoning flow" shows a finished thought in full; a live one is always boxed.
+    @ViewBuilder private func reasoning(cap: CGFloat) -> some View {
+        if prefs.bool("reasoningInlineFlow") && !message.streaming {
             text
         } else {
-            ScrollView { text }
-                .defaultScrollAnchor(.bottom)
-                .frame(maxHeight: 220)
-                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                text.background {
+                    GeometryReader { g in Color.clear.preference(key: ThoughtHeightKey.self, value: g.size.height) }
+                }
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollIndicators(.hidden)
+            .frame(height: min(max(contentHeight, 18), cap))
+            .onPreferenceChange(ThoughtHeightKey.self) { contentHeight = $0 }
         }
     }
+}
+
+private struct ThoughtHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 // MARK: - Tools
@@ -505,7 +530,7 @@ struct ActivityGroupView: View {
         case .notes(let notes):
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(notes, id: \.id) { m in
-                    if showThinking, !m.thinking.isEmpty { ThinkingView(message: m, startOpen: expanded) }
+                    if showThinking, !m.thinking.isEmpty { ThinkingView(message: m) }
                     if !m.text.isEmpty { MarkdownText(text: m.text).font(.subheadline) }
                     if let err = m.errorMessage {
                         Label(err, systemImage: "exclamationmark.circle.fill")
@@ -725,6 +750,7 @@ struct WorkingIndicator: View {
                 .scaleEffect(on ? 1 : 0.55)
                 .opacity(on ? 1 : 0.45)
             Text(label).font(.subheadline).foregroundStyle(.secondary)
+                .accessibilityIdentifier(label == "Thinking…" ? "chat-thinking" : "chat-working")
         }
         .padding(.vertical, 4)
         .onAppear { withAnimation(.easeInOut(duration: 0.8).repeatForever()) { on = true } }
