@@ -1,6 +1,6 @@
-# Pi Mobile: daily operator manual
+# PiGo: daily operator manual
 
-This manual shows how to keep Pi Mobile (`main`) up to date with upstream pi-dashboard without breaking the app, and how to ship a release afterwards. All of it runs from your Mac with the scripts in this folder.
+This manual shows how to keep PiGo (`main`) up to date with upstream pi-dashboard without breaking the app, and how to ship a release afterwards. All of it runs from your Mac with the scripts in this folder.
 
 ## The branches
 
@@ -10,13 +10,13 @@ flowchart LR
   D -- "02-assess.sh<br/>trial merge + tests" --> R{verdict}
   R -- "GREEN / YELLOW+SAFE" --> P["sync PR → main<br/>03-open-pr.sh + 04-merge.sh"]
   R -- "RED / YELLOW+BREAKING" --> X["draft PR<br/>owner decides"]
-  P --> M["main = Pi Mobile<br/>(default branch)"]
+  P --> M["main = PiGo<br/>(default branch)"]
   M -- 05-release.sh --> T["GitHub release<br/>mobile-vX.Y.Z"]
 ```
 
 | Branch | What it is | Who writes to it |
 |---|---|---|
-| `main` | Pi Mobile: upstream plus `ios/`. The default branch. | Only PRs: sync PRs, release PRs, app feature PRs |
+| `main` | PiGo: upstream plus `ios/`. The default branch. | Only PRs: sync PRs, release PRs, app feature PRs |
 | `develop` | An exact copy of upstream `develop` | Only `01-sync.sh` (fast-forward). Never commit here. |
 | `sync/upstream-<date>-<sha>` | One sync PR | `03-open-pr.sh` |
 | `release/mobile-vX.Y.Z` | One version-bump PR | `05-release.sh` |
@@ -28,7 +28,8 @@ Upstream has no `ios/` folder, so a sync never touches app code. The only risk i
 1. Use the clone at `~/Documents/workspace/pi-dashboard-ios-build`. The scripts work from any clone of the fork.
 2. Install the tools: Xcode, plus `brew install xcodegen gh jq`.
 3. Log in: `gh auth login`. You need push rights to `denizhoxha/pi-agent-dashboard`.
-4. At least one iPhone simulator must be installed. To choose one, set `PI_SIM="iPhone 18 Pro"`.
+4. In Xcode, open Settings, then Accounts, and sign in with the Apple account of team `986M64XB5H`. Releases upload to TestFlight with it.
+5. At least one iPhone simulator must be installed. To choose one, set `PI_SIM="iPhone 18 Pro"`.
 
 The scripts add the `upstream` git remote on their own.
 
@@ -108,7 +109,7 @@ Each script is safe to run on its own. Each ends with a `RESULT:` line, and they
 Notes:
 - **Why a merge commit and not squash:** squashing would drop upstream's history. Every later sync would then conflict on the same files.
 - **Release versions:** a release bumps the patch number by default. The first release ships the current `MARKETING_VERSION` as it is.
-- **What a release includes:** tag `mobile-vX.Y.Z`, notes (the upstream base and the latest desktop release) and the asset `PiMobile-X.Y.Z-simulator.zip`. TestFlight and App Store uploads need the paid Apple Developer Program, so they are not part of this yet.
+- **What a release includes:** tag `mobile-vX.Y.Z`, notes (the upstream base and the latest desktop release), the asset `PiMobile-X.Y.Z-simulator.zip`, and a **TestFlight upload** of the same build. Testers' iPhones and iPads update from TestFlight once Apple finishes processing, usually in about 10 minutes. Set `PI_TESTFLIGHT=0` to skip the upload.
 - **App feature releases:** to release app work without an upstream sync, run `ios/ops/05-release.sh minor` by itself.
 
 ## Troubleshooting
@@ -122,6 +123,7 @@ Notes:
 | `PR #N is not mergeable` | `main` moved, or there are conflicts. Run `ios/ops/daily.sh` again from the start. |
 | `tests failed` / `release build failed` | Read the log file it names in `ios/ops/out/` |
 | `gh is not logged in` | Run `gh auth login` |
+| `TestFlight upload failed` | Open `ios/ops/out/upload.log`. Usually Xcode is not signed in (Xcode, then Settings, then Accounts), or the build number was already used. |
 | `no iPhone simulator installed` | Xcode, then Settings, then Components, then install an iOS simulator |
 
 ## Files

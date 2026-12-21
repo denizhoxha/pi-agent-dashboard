@@ -69,7 +69,7 @@ struct PairView: View {
                 .frame(width: 60, height: 60)
                 .background(Theme.accent, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
                 .accessibilityHidden(true)
-            Text("Pi Mobile")
+            Text("PiGo")
                 .font(.system(size: 30, weight: .bold))
             Text("Connect to your pi-dashboard")
                 .font(.title3.weight(.semibold))

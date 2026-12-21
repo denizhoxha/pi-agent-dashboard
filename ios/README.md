@@ -1,4 +1,4 @@
-# Pi Mobile: pi-dashboard for iPhone & iPad
+# PiGo: pi-dashboard for iPhone & iPad
 
 A native SwiftUI client for [pi-agent-dashboard](https://github.com/BlackBeltTechnology/pi-agent-dashboard).
 It talks to an existing dashboard server (for example one exposed at `https://pi.example.com`)
@@ -117,7 +117,7 @@ the others are listed in `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` in `pro
 
 ## Branches, upstream sync & releases
 
-`main` is Pi Mobile (default branch). `develop` is a pure mirror of upstream
+`main` is PiGo (default branch). `develop` is a pure mirror of upstream
 `BlackBeltTechnology/pi-agent-dashboard@develop`. A daily operator run syncs
 upstream, checks the server protocol the app depends on, merges via PR and
 cuts a `mobile-vX.Y.Z` GitHub release:
