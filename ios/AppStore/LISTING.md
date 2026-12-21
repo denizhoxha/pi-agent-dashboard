@@ -51,6 +51,7 @@ REVIEW THE WORK
 
 BUILT FOR IPHONE AND IPAD
 • Split view on iPad, light and dark mode
+• Five colour themes (Midnight, Ocean, Coral, Saffron, Rose), each with a matching app icon
 • Reconnects by itself after you switch apps or lose signal, and catches up on what you missed
 
 PRIVATE BY DESIGN
@@ -99,7 +100,7 @@ The app only uses standard HTTPS/TLS. `ITSAppUsesNonExemptEncryption` is set to 
 
 ## Screenshots
 
-In `screenshots/`, taken from the built-in demo:
+In `screenshots/`, taken from the built-in demo in the default Midnight theme:
 
 - `iphone-6.9/`: 1320 × 2868 (iPhone 6.9" display, required)
 - `ipad-13/`: 2064 × 2752 (iPad 13" display, required)
