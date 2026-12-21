@@ -7,6 +7,9 @@ struct SessionListView: View {
     @AppStorage("showEnded") private var showEnded = false
     @State private var search = ""
     @State private var collapsed: Set<String> = []
+    @State private var addingFolder = false
+    @State private var newWorkspace = false
+    @State private var workspaceName = ""
 
     var body: some View {
         let folders = store.folders(showEnded: showEnded, search: search, keeping: selection)
@@ -25,8 +28,10 @@ struct SessionListView: View {
                     if !collapsed.contains(folder.cwd) {
                         ForEach(folder.sessions) { s in
                             SessionRow(session: s, pendingPrompts: store.pendingPrompts(s.id).count,
-                                       selected: selection == s.id)
+                                       selected: selection == s.id,
+                                       showContext: store.displayPrefs(s.id).bool("contextUsageBar"))
                                 .tag(s.id)
+                                .focusEffectDisabled()   // no black keyboard-focus frame on iPad
                                 .swipeActions(edge: .trailing) {
                                     if s.status == .ended {
                                         Button("Archive", systemImage: "archivebox") { store.archive(s.id) }
@@ -55,7 +60,10 @@ struct SessionListView: View {
                         .plainRow()
                     }
                 } header: {
-                    FolderHeader(folder: folder, collapsed: collapsed.contains(folder.cwd)) {
+                    FolderHeader(folder: folder, collapsed: collapsed.contains(folder.cwd),
+                                 workspace: store.workspaces.first { $0.folders.contains(folder.cwd) }?.name,
+                                 pinned: store.pinnedDirs.contains(folder.cwd),
+                                 onUnpin: { store.unpinFolder(folder.cwd) }) {
                         withAnimation(.snappy(duration: 0.2)) {
                             if collapsed.contains(folder.cwd) { collapsed.remove(folder.cwd) } else { collapsed.insert(folder.cwd) }
                         }
@@ -84,10 +92,30 @@ struct SessionListView: View {
             }
         }
         .navigationTitle(store.profile.displayName)
+        .sheet(isPresented: $addingFolder) {
+            NavigationStack { AddFolderView(store: store) }
+        }
+        .alert("New workspace", isPresented: $newWorkspace) {
+            TextField("Name", text: $workspaceName)
+            Button("Create") { store.createWorkspace(workspaceName); workspaceName = "" }
+            Button("Cancel", role: .cancel) { workspaceName = "" }
+        } message: {
+            Text("Workspaces group folders. Add folders to it with + ▸ Add folder.")
+        }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button { showSettings = true } label: { Image(systemName: "gearshape") }
                     .accessibilityLabel("Settings")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Add folder…", systemImage: "folder.badge.plus") { addingFolder = true }
+                    Button("New workspace…", systemImage: "rectangle.stack.badge.plus") { newWorkspace = true }
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Add folder or workspace")
+                .disabled(!store.connection.isConnected || store.isDemo)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -130,6 +158,9 @@ struct SummaryStrip: View {
 struct FolderHeader: View {
     let folder: DashboardStore.FolderGroup
     let collapsed: Bool
+    var workspace: String? = nil
+    var pinned = false
+    var onUnpin: () -> Void = {}
     let onToggle: () -> Void
     let onNewSession: () -> Void
 
@@ -138,6 +169,7 @@ struct FolderHeader: View {
             Button(action: onToggle) {
                 HStack(spacing: 6) {
                     Image(systemName: "folder").font(.footnote)
+                    if let workspace { Text(workspace + " ›").font(.footnote).textCase(nil) }
                     Text(folder.name).font(.footnote.weight(.semibold)).textCase(nil)
                     if folder.needsYou { Circle().fill(Theme.needsYou).frame(width: 7, height: 7) }
                     Text("\(folder.sessions.count)").font(.footnote).monospacedDigit()
@@ -152,6 +184,9 @@ struct FolderHeader: View {
             Spacer()
             Menu {
                 Button("New session here", systemImage: "plus.bubble", action: onNewSession)
+                if pinned {
+                    Button("Remove from sidebar", systemImage: "pin.slash", role: .destructive, action: onUnpin)
+                }
                 Text(folder.cwd)
             } label: {
                 Image(systemName: "plus")

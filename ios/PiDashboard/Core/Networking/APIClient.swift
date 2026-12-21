@@ -44,6 +44,15 @@ struct APIClient: Sendable {
         return try await send(req)
     }
 
+    func patch(_ path: String, body: JSONValue) async throws -> JSONValue {
+        var req = URLRequest(url: url(path))
+        req.httpMethod = "PATCH"
+        req.timeoutInterval = 15
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(body)
+        return try await send(req)
+    }
+
     func postDecoding<T: Decodable>(_ path: String, body: JSONValue, as: T.Type) async throws -> T {
         let data = try await post(path, body: body)
         return try JSONDecoder().decode(T.self, from: JSONEncoder().encode(data))

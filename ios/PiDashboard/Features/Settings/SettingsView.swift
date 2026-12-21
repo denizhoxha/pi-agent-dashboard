@@ -5,8 +5,6 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     let store: DashboardStore
     @State private var confirmForget: ServerProfile?
-    @AppStorage("showThinking") private var showThinking = true
-    @AppStorage("showTools") private var showTools = true
 
     var body: some View {
         @Bindable var app = app
@@ -36,10 +34,12 @@ struct SettingsView: View {
                 Button("Reconnect") { store.reconnectNow() }
             }
             Section("Conversation") {
-                Toggle("Show thinking", systemImage: "sparkle", isOn: $showThinking)
-                Toggle("Show tool calls", systemImage: "square.stack.3d.up", isOn: $showTools)
+                NavigationLink {
+                    DisplayPrefsView(store: store, sessionId: nil)
+                } label: {
+                    Label("Chat display", systemImage: "slider.horizontal.3")
+                }
             }
-            .tint(Theme.ok)
             Section {
                 Button("Forget this server", role: .destructive) { confirmForget = store.profile }
             } footer: {

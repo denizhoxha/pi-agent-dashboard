@@ -4,6 +4,7 @@ struct SessionRow: View {
     let session: SessionInfo
     var pendingPrompts: Int = 0
     var selected: Bool = false
+    var showContext: Bool = true
 
     private var needsYou: Bool { pendingPrompts > 0 || session.needsInput }
 
@@ -19,7 +20,7 @@ struct SessionRow: View {
             StatusGlyph(session: session, needsYou: needsYou)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.body.weight(.semibold)).lineLimit(1)
+                    Text(title).font(.body.weight(.semibold)).lineLimit(1).foregroundStyle(Theme.ink)
                     Spacer(minLength: 6)
                     if let d = session.badgeDate {
                         Group {
@@ -30,7 +31,7 @@ struct SessionRow: View {
                                 Text(d, format: .relative(presentation: .numeric, unitsStyle: .narrow))
                             }
                         }
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(Self.muted)
                     }
                 }
                 Text(activityLine).font(.subheadline).foregroundStyle(activityColor).lineLimit(1)
@@ -54,16 +55,17 @@ struct SessionRow: View {
                 Label(b, systemImage: "arrow.triangle.branch").lineLimit(1)
             }
             Spacer(minLength: 0)
-            if let f = session.contextFraction {
+            if showContext, let f = session.contextFraction {
                 HStack(spacing: 4) {
                     ContextRing(fraction: f).frame(width: 12, height: 12)
                     Text("\(Int(f * 100))%").monospacedDigit()
+                        .foregroundStyle(ContextRing.tier(f) == 2 ? Theme.danger : Self.muted)
                 }
                 .accessibilityLabel("Context \(Int(f * 100)) percent used")
             }
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Self.muted)
         .labelStyle(CompactLabelStyle())
         .padding(.top, 2)
     }
@@ -86,8 +88,12 @@ struct SessionRow: View {
         if session.unreadReason == "crash" && session.unread { return Theme.danger }
         if session.status == .streaming { return Theme.working }
         if session.unread { return Theme.unread }
-        return .secondary
+        return Self.muted
     }
+
+    /// Explicit colours: on iPad a selected List row repaints default-coloured
+    /// text white (for a highlight we hide), which made titles vanish.
+    static let muted = Theme.ink.opacity(0.55)
 
     static func shortModel(_ m: String) -> String {
         m.split(separator: "/").last.map(String.init) ?? m
@@ -143,11 +149,15 @@ struct StatusGlyph: View {
 struct ContextRing: View {
     let fraction: Double
 
+    /// Same tiers as the web session card's context bar.
+    static func tier(_ fraction: Double) -> Int { fraction > 0.8 ? 2 : fraction > 0.5 ? 1 : 0 }
+    static func color(_ fraction: Double) -> Color { [Theme.ok, Theme.alert, Theme.danger][tier(fraction)] }
+
     var body: some View {
         ZStack {
             Circle().stroke(Color.secondary.opacity(0.25), lineWidth: 2.5)
             Circle().trim(from: 0, to: fraction)
-                .stroke(fraction > 0.85 ? Theme.danger : fraction > 0.6 ? Theme.working : Theme.ok,
+                .stroke(Self.color(fraction),
                         style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }

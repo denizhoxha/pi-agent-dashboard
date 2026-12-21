@@ -7,20 +7,38 @@ import UIKit
 enum ChatRow: Identifiable, Hashable {
     case item(ChatItem)
     case activity(id: String, steps: [ChatItem])
+    /// Under a finished turn: "model · duration" (turn metadata) and the files it changed.
+    case turnEnd(id: String, meta: String?, files: [ChangedFile])
 
     var id: String {
         switch self {
         case .item(let i): i.id
         case .activity(let id, _): id
+        case .turnEnd(let id, _, _): id
         }
     }
 
+    struct ChangedFile: Hashable {
+        let path: String
+        let added: Int
+        let removed: Int
+    }
+
     static func build(from items: [ChatItem], showThinking: Bool, showTools: Bool) -> [ChatRow] {
+        var prefs = DisplayPrefs.standard.merged(with: ["reasoning": .bool(showThinking),
+                                                        "turnMetadata": false, "changeSummaryTable": false])
+        if !showTools { prefs = prefs.merged(with: ["toolCalls": ["read": false, "bash": false, "edit": false, "generic": false]]) }
+        return build(from: items, prefs: prefs, cwd: nil)
+    }
+
+    static func build(from items: [ChatItem], prefs: DisplayPrefs, cwd: String?) -> [ChatRow] {
+        let showThinking = prefs.bool("reasoning")
         var rows: [ChatRow] = []
         var turn: [ChatItem] = []
         // A turn's group is named after the row that opens it (user message, notice or
         // the history gap), so loading earlier steps doesn't make it a new row.
         var anchor = "start"
+        var turnStart: Date?
 
         func hasContent(_ m: AssistantMessage) -> Bool { !m.text.isEmpty || m.errorMessage != nil }
         func flushTurn() {
@@ -35,7 +53,7 @@ enum ChatRow: Identifiable, Hashable {
             // (failed attempts) are left out; errors are shown once, below.
             let steps = turn[..<(finalIndex ?? turn.count)].filter { step in
                 switch step {
-                case .tool: showTools
+                case .tool(let t): prefs.showsTool(t.name)
                 case .assistant(let m): !m.text.isEmpty
                 default: false
                 }
@@ -48,13 +66,24 @@ enum ChatRow: Identifiable, Hashable {
                     guard case .assistant(let m) = item else { return false }
                     return hasContent(m) || (showThinking && !m.thinking.isEmpty)
                 }.map { .item($0) })
+                if case .assistant(let last)? = turn.last, !last.streaming,
+                   let end = turnEnd(turn, final: last, start: turnStart, prefs: prefs, cwd: cwd) {
+                    rows.append(end)
+                }
             } else if showThinking, case .assistant(let m)? = turn.last, m.streaming, !m.thinking.isEmpty {
                 rows.append(.item(.assistant(m)))   // reasoning as it streams
             }
         }
         for item in items {
             switch item {
-            case .user, .notice:
+            case .notice(let n) where n.id.hasPrefix("notify-") && !prefs.showsNotify(n.kind):
+                continue   // below the notification floor
+            case .user(let u):
+                flushTurn()
+                anchor = item.id
+                turnStart = u.timestamp
+                rows.append(.item(item))
+            case .notice:
                 flushTurn()
                 anchor = item.id
                 rows.append(.item(item))
@@ -64,6 +93,36 @@ enum ChatRow: Identifiable, Hashable {
         }
         flushTurn()
         return collapseErrors(rows)
+    }
+
+    /// "Turn metadata" and "Per-turn change summary" for a finished turn.
+    private static func turnEnd(_ turn: [ChatItem], final: AssistantMessage, start: Date?,
+                                prefs: DisplayPrefs, cwd: String?) -> ChatRow? {
+        var meta: String?
+        if prefs.bool("turnMetadata") {
+            var parts: [String] = []
+            if let m = final.model { parts.append(SessionRow.shortModel(m)) }
+            if let start, let end = final.timestamp, end > start {
+                parts.append(ToolLine.duration(end.timeIntervalSince(start) * 1000))
+            }
+            if !parts.isEmpty { meta = parts.joined(separator: " · ") }
+        }
+        var files: [ChangedFile] = []
+        if prefs.bool("changeSummaryTable") {
+            var totals: [String: (Int, Int)] = [:]
+            var order: [String] = []
+            for case .tool(let t) in turn where !t.isError && DisplayPrefs.toolCategory(t.name) == "edit" {
+                guard let path = t.filePath, let stats = t.diffStats else { continue }
+                if let cwd, !cwd.isEmpty, path.hasPrefix("/"), !path.hasPrefix(cwd.hasSuffix("/") ? cwd : cwd + "/"),
+                   !prefs.bool("showOutOfCwdSessionDiffs") { continue }
+                if totals[path] == nil { order.append(path) }
+                let prev = totals[path] ?? (0, 0)
+                totals[path] = (prev.0 + stats.added, prev.1 + stats.removed)
+            }
+            files = order.map { ChangedFile(path: $0, added: totals[$0]!.0, removed: totals[$0]!.1) }
+        }
+        guard meta != nil || !files.isEmpty else { return nil }
+        return .turnEnd(id: "turnend-" + final.id, meta: meta, files: files)
     }
 
     /// The error row a Retry button belongs on: the latest row, if it is an error.
@@ -133,6 +192,7 @@ struct ChatRowView: View {
         case .item(.notice(let n)) where n.kind == .marker:
             MarkerRow(text: n.text)
         case .item(.notice(let n)): NoticeRow(notice: n, onRetry: onRetry)
+        case .turnEnd(_, let meta, let files): TurnEndView(meta: meta, files: files)
         }
     }
 }
@@ -232,12 +292,17 @@ struct AssistantBlock: View {
 struct ThinkingView: View {
     let message: AssistantMessage
     @State private var expanded = false
+    @Environment(\.displayPrefs) private var prefs
 
     var body: some View {
-        let live = message.streaming && message.text.isEmpty
+        // "Keep reasoning open until turn ends": stays open while the message streams,
+        // not just until the answer text starts.
+        let live = message.streaming && (message.text.isEmpty || prefs.bool("keepReasoningOpenUntilTurnEnds"))
+        // "Inline reasoning flow": the whole reasoning, not a rolling tail.
+        let inline = prefs.bool("reasoningInlineFlow")
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                withAnimation(.snappy(duration: 0.25)) { expanded.toggle() }
+                withChatMotion(prefs) { expanded.toggle() }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkle").font(.caption)
@@ -252,7 +317,7 @@ struct ThinkingView: View {
             if expanded || live {
                 HStack(alignment: .top, spacing: 12) {
                     Capsule().fill(Theme.stroke).frame(width: 3)
-                    Text(live ? String(message.thinking.suffix(600)) : message.thinking)
+                    Text(live && !inline ? String(message.thinking.suffix(600)) : message.thinking)
                         .font(.footnote)
                         .lineSpacing(3)
                         .foregroundStyle(.secondary)
@@ -275,6 +340,7 @@ struct ActivityGroupView: View {
     let showThinking: Bool
     @State private var expanded = false
     @State private var detailId: String?
+    @Environment(\.displayPrefs) private var prefs
 
     private var tools: [ToolCall] {
         steps.compactMap { step -> ToolCall? in
@@ -312,14 +378,15 @@ struct ActivityGroupView: View {
     private var visible: [Segment] {
         let all = Self.segments(steps)
         if !collapsible || expanded { return all }
-        return live ? Array(all.suffix(3)) : []
+        // "Keep tool groups collapsed": no live preview of the latest steps either.
+        return live && !prefs.bool("toolGroupDefaultCollapsed") ? Array(all.suffix(3)) : []
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if collapsible {
                 Button {
-                    withAnimation(.snappy(duration: 0.25)) { expanded.toggle() }
+                    withChatMotion(prefs) { expanded.toggle() }
                 } label: { header }
                 .buttonStyle(.plain)
             }
@@ -342,7 +409,7 @@ struct ActivityGroupView: View {
             Button { detailId = call.id } label: {
                 VStack(alignment: .leading, spacing: 0) {
                     ToolLine(tool: call)
-                    if call.running, !call.output.isEmpty {
+                    if call.running, !call.output.isEmpty, prefs.bool("toolResults") {
                         Text(ToolLine.outputTail(call.output))
                             .font(.system(size: 12, design: .monospaced))
                             .lineSpacing(2)
@@ -498,7 +565,9 @@ struct ToolLine: View {
     }
 
     static func duration(_ ms: Double) -> String {
-        ms < 1000 ? "\(Int(ms))ms" : ms < 60_000 ? String(format: "%.1fs", ms / 1000) : "\(Int(ms / 60_000))m \(Int(ms / 1000) % 60)s"
+        ms < 1000 ? "\(Int(ms))ms" : ms < 60_000 ? String(format: "%.1fs", ms / 1000)
+            : ms < 3_600_000 ? "\(Int(ms / 60_000))m \(Int(ms / 1000) % 60)s"
+            : "\(Int(ms / 3_600_000))h \(Int(ms / 60_000) % 60)m"
     }
 }
 
@@ -658,5 +727,42 @@ struct RetryBanner: View {
         .card(radius: 16, fill: Theme.working.opacity(0.08), stroke: Theme.working.opacity(0.25))
         .padding(.horizontal, 12)
         .padding(.top, 6)
+    }
+}
+
+/// Model · duration, and a compact table of the files the turn changed.
+struct TurnEndView: View {
+    let meta: String?
+    let files: [ChatRow.ChangedFile]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !files.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(files.enumerated()), id: \.element.path) { i, f in
+                        if i > 0 { Rectangle().fill(Theme.stroke).frame(height: 1) }
+                        HStack(spacing: 8) {
+                            Image(systemName: "doc").font(.caption).foregroundStyle(.secondary)
+                            Text(Self.short(f.path)).font(.system(.footnote, design: .monospaced))
+                                .lineLimit(1).truncationMode(.head)
+                            Spacer(minLength: 6)
+                            DiffStatsLabel(added: f.added, removed: f.removed)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                    }
+                }
+                .card(radius: 12)
+            }
+            if let meta {
+                Text(meta).font(.caption).foregroundStyle(.tertiary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    static func short(_ path: String) -> String {
+        let parts = path.split(separator: "/")
+        return parts.count > 3 ? "…/" + parts.suffix(3).joined(separator: "/") : path
     }
 }
