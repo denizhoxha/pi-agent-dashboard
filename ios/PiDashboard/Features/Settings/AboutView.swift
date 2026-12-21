@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Credits: Pi Mobile is a companion to the open-source pi-dashboard project.
+/// Credits: PiGo is a companion to the open-source pi-dashboard project.
 enum Links {
     static let dashboardHome = URL(string: "https://pi-dashboard.dev")!
     static let desktopLatest = URL(string: "https://github.com/BlackBeltTechnology/pi-agent-dashboard/releases/latest")!
@@ -21,8 +21,8 @@ struct AboutView: View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Pi Mobile").font(.title2.bold())
-                    Text("A mobile companion for **pi-dashboard**, the open-source dashboard for pi coding-agent sessions. Pi Mobile needs a pi-dashboard running on your computer or server; it connects to it securely and lets you follow and steer your agents from anywhere.")
+                    Text("PiGo").font(.title2.bold())
+                    Text("A mobile companion for **pi-dashboard**, the open-source dashboard for pi coding-agent sessions. PiGo needs a pi-dashboard running on your computer or server; it connects to it securely and lets you follow and steer your agents from anywhere.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -37,12 +37,12 @@ struct AboutView: View {
             } header: {
                 Text("pi-dashboard")
             } footer: {
-                Text("Built on pi-dashboard by BlackBelt Technology and its contributors. Pi Mobile would not work without it.")
+                Text("Built on pi-dashboard by BlackBelt Technology and its contributors. PiGo would not work without it.")
             }
             Section("Open source") {
                 Link(destination: Links.dashboardSource) { Label("pi-dashboard source", systemImage: "chevron.left.forwardslash.chevron.right") }
-                Link(destination: Links.appSource) { Label("Pi Mobile source", systemImage: "chevron.left.forwardslash.chevron.right") }
-                Text("pi-dashboard is MIT-licensed, © 2026 Robert Csakany. Pi Mobile is released under the same license.")
+                Link(destination: Links.appSource) { Label("PiGo source", systemImage: "chevron.left.forwardslash.chevron.right") }
+                Text("pi-dashboard is MIT-licensed, © 2026 Robert Csakany. PiGo is released under the same license.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

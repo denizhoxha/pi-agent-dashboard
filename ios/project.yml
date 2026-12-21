@@ -8,8 +8,8 @@ settings:
   base:
     SWIFT_VERSION: "5.10"
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "1"
-    DEVELOPMENT_TEAM: ""   # set your Apple team id (or pick it in Xcode)
+    CURRENT_PROJECT_VERSION: "2"
+    DEVELOPMENT_TEAM: "986M64XB5H"
 targets:
   PiDashboard:
     type: application
@@ -18,12 +18,12 @@ targets:
     info:
       path: PiDashboard/Resources/Info.plist
       properties:
-        CFBundleDisplayName: Pi Mobile
+        CFBundleDisplayName: PiGo
         ITSAppUsesNonExemptEncryption: false
         LSApplicationCategoryType: public.app-category.developer-tools
         UILaunchScreen:
           UIColorName: LaunchBackground
-        NSCameraUsageDescription: Pi Mobile uses the camera only to scan the pairing QR code shown by your pi-dashboard.
+        NSCameraUsageDescription: PiGo uses the camera only to scan the pairing QR code shown by your pi-dashboard.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIApplicationSceneManifest:

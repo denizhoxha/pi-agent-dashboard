@@ -1,4 +1,4 @@
-# Pi Mobile — App Store listing
+# PiGo — App Store listing
 
 Everything App Store Connect asks for, ready to paste. Character limits are Apple's.
 
@@ -6,10 +6,10 @@ Everything App Store Connect asks for, ready to paste. Character limits are Appl
 
 | Field | Value |
 |---|---|
-| Name (30) | Pi Mobile |
+| Name (30) | PiGo Mobile (Home Screen shows "PiGo") |
 | Subtitle (30) | Remote control for pi agents |
 | Bundle ID | `com.gitrealm.pimobile` |
-| SKU | `pi-mobile-ios` |
+| SKU | `pimobile` |
 | Primary category | Developer Tools |
 | Secondary category | Productivity |
 | Price | Free (no in-app purchases) |
@@ -31,7 +31,7 @@ Follow and steer your pi coding agents from your iPhone or iPad. Answer their qu
 
 ## Description (4000)
 
-Pi Mobile is a companion app for pi-dashboard, the open-source dashboard for pi coding-agent sessions. Pair it with the pi-dashboard running on your computer or server, and your agents come with you.
+PiGo is a companion app for pi-dashboard, the open-source dashboard for pi coding-agent sessions. Pair it with the pi-dashboard running on your computer or server, and your agents come with you.
 
 FOLLOW EVERY SESSION LIVE
 • See all your sessions by project, with status, model, cost and context use at a glance
@@ -59,9 +59,9 @@ PRIVATE BY DESIGN
 • No accounts, analytics or tracking
 
 REQUIRES PI-DASHBOARD
-Pi Mobile needs pi-dashboard running on a computer or server you control. Get the latest desktop version at github.com/BlackBeltTechnology/pi-agent-dashboard/releases/latest. No server yet? Tap "Try the demo" to explore the app with sample sessions.
+PiGo needs pi-dashboard running on a computer or server you control. Get the latest desktop version at github.com/BlackBeltTechnology/pi-agent-dashboard/releases/latest. No server yet? Tap "Try the demo" to explore the app with sample sessions.
 
-Pi Mobile is built on pi-dashboard by BlackBelt Technology and its contributors. It is an independent, free app and is not affiliated with Apple.
+PiGo is built on pi-dashboard by BlackBelt Technology and its contributors. It is an independent, free app and is not affiliated with Apple.
 
 ## Keywords (100)
 
@@ -85,7 +85,7 @@ The app only uses standard HTTPS/TLS. `ITSAppUsesNonExemptEncryption` is set to 
 
 **Notes for the reviewer:**
 
-> Pi Mobile is a client for pi-dashboard, a self-hosted, open-source dashboard for AI coding-agent sessions (https://pi-dashboard.dev). It does not run or download code on the device; it only displays and controls sessions on a server the user owns.
+> PiGo is a client for pi-dashboard, a self-hosted, open-source dashboard for AI coding-agent sessions (https://pi-dashboard.dev). It does not run or download code on the device; it only displays and controls sessions on a server the user owns.
 >
 > To review without a server, tap **Try the demo** on the first screen. The demo shows four sample sessions and needs no network or account.
 >
@@ -107,7 +107,7 @@ In `screenshots/`, taken from the built-in demo in the default Midnight theme:
 
 ## Credits shown in the app
 
-Settings ▸ About Pi Mobile credits pi-dashboard and links to:
+Settings ▸ About PiGo credits pi-dashboard and links to:
 
 - the latest official desktop release: https://github.com/BlackBeltTechnology/pi-agent-dashboard/releases/latest
 - pi-dashboard.dev

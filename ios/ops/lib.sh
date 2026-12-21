@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2034
-# Shared settings + helpers for the Pi Mobile daily operator scripts.
+# Shared settings + helpers for the PiGo daily operator scripts.
 # Sourced by every step script; never run directly.
 set -euo pipefail
 
@@ -18,9 +18,10 @@ UPSTREAM_REPO="${PI_UPSTREAM:-BlackBeltTechnology/pi-agent-dashboard}"
 UPSTREAM_URL="https://github.com/${UPSTREAM_REPO}"
 UPSTREAM_BRANCH="develop"   # upstream branch we follow
 MIRROR_BRANCH="develop"     # our pure mirror of it — never commit here
-APP_BRANCH="main"           # Pi Mobile — the default branch
+APP_BRANCH="main"           # PiGo — the default branch
 SYNC_PREFIX="sync/upstream-"
 TAG_PREFIX="mobile-v"
+TEAM_ID="${PI_TEAM_ID:-986M64XB5H}"   # Apple Developer team (signing + TestFlight)
 
 REPO="$(git rev-parse --show-toplevel)"
 OPS="$REPO/ios/ops"
