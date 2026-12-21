@@ -223,3 +223,63 @@ struct SessionQueue: Hashable, Sendable {
         }
     }
 }
+
+/// A command the composer can autocomplete after "/".
+struct SlashCommand: Hashable, Sendable, Identifiable {
+    var name: String
+    var description: String?
+    var source: String
+    var id: String { name }
+
+    /// Always available (handled by pi itself).
+    static let builtins: [SlashCommand] = [
+        SlashCommand(name: "compact", description: "Summarise the conversation to free up context", source: "builtin"),
+        SlashCommand(name: "reload", description: "Reload extensions, skills and prompts", source: "builtin"),
+        SlashCommand(name: "new", description: "Start a fresh conversation in this session", source: "builtin"),
+    ]
+}
+
+struct FileSuggestion: Hashable, Sendable, Identifiable {
+    var path: String
+    var isDirectory: Bool
+    var id: String { path }
+}
+
+/// An image attached to a prompt (base64, as `ImageContent`).
+struct PromptImage: Hashable, Sendable, Identifiable {
+    let id = UUID()
+    var mimeType: String
+    var data: String
+    var json: JSONValue { ["type": "image", "data": .string(data), "mimeType": .string(mimeType)] }
+}
+
+enum ThinkingLevel {
+    static let all = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+}
+
+/// What the composer should suggest for the text being typed.
+enum ComposerQuery: Equatable {
+    case command(String)            // text after a leading "/"
+    case file(String)               // text after the "@" being typed
+
+    static func parse(_ text: String) -> ComposerQuery? {
+        if text.hasPrefix("/"), !text.contains(" "), !text.contains("\n") {
+            return .command(String(text.dropFirst()))
+        }
+        guard let last = text.split(separator: " ", omittingEmptySubsequences: false).last,
+              last.hasPrefix("@"), !last.contains("\n") else { return nil }
+        return .file(String(last.dropFirst()))
+    }
+
+    /// `text` with the token being typed replaced by the chosen completion.
+    static func complete(_ text: String, with value: String) -> String {
+        switch parse(text) {
+        case .command: return "/" + value + " "
+        case .file:
+            var parts = text.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+            parts[parts.count - 1] = "@" + value
+            return parts.joined(separator: " ") + (value.hasSuffix("/") ? "" : " ")
+        case nil: return text
+        }
+    }
+}
