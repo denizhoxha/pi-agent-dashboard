@@ -32,7 +32,15 @@ final class DashboardStore {
     private(set) var replayed: Set<String> = []
     /// Set when a session this device asked for shows up, so the UI can open it.
     private(set) var spawnedSessionId: String?
-    private var pendingSpawn: (requestId: String, cwd: String)?
+    private var pendingSpawn: (requestId: String, cwd: String)? {
+        didSet { if pendingSpawn == nil { spawnStartedAt = nil; spawnWatch?.cancel() } }
+    }
+    /// When the pending "New session here" was sent (drives the starting card's timer).
+    private(set) var spawnStartedAt: Date?
+    /// Give up waiting after this long with no session and no error. The server itself stops
+    /// a pi that hasn't connected after 30 s (and says so), so this only covers silence.
+    var spawnFallbackSeconds: Double = 45
+    private var spawnWatch: Task<Void, Never>?
     private var pendingResume: String?
     /// Raw events per session, kept so backfilled history can be slotted in order.
     private var rawEvents: [String: [Int: JSONValue]] = [:]
@@ -628,6 +636,17 @@ final class DashboardStore {
         let requestId = UUID().uuidString
         if hiddenAt[cwd] != nil { showFolder(cwd) }
         pendingSpawn = (requestId, cwd)
+        spawnStartedAt = .now
+        spawnWatch?.cancel()
+        let wait = spawnFallbackSeconds
+        spawnWatch = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self, self.pendingSpawn?.requestId == requestId else { return }
+            self.pendingSpawn = nil
+            self.toast = Toast(text: "Started a session in \((cwd as NSString).lastPathComponent), but didn't hear back from "
+                               + "the dashboard. Check the dashboard on your computer; the session may still appear.",
+                               isError: true)
+        }
         send(["type": "spawn_session", "cwd": .string(cwd), "requestId": .string(requestId)])
     }
 

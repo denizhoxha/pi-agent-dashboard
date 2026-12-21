@@ -39,7 +39,7 @@ struct ChatView: View {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     if transcript.items.isEmpty {
                         if store.replayed.contains(sessionId) || loadTimedOut {
-                            EmptyConversation(folder: session?.folderName ?? "")
+                            EmptyConversation(folder: session?.folderName ?? "", path: session?.cwd ?? "") { draft = $0 }
                         } else {
                             ProgressView("Loading conversation…")
                                 .frame(maxWidth: .infinity)
@@ -324,23 +324,51 @@ struct ChatView: View {
 /// Shown for a session that has no messages yet.
 private struct EmptyConversation: View {
     let folder: String
+    let path: String
+    let onPick: (String) -> Void
+
+    static let examples = [
+        "Explain what this project does",
+        "Find and fix a failing test",
+        "Review the latest changes",
+    ]
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 14) {
             Text("π")
                 .font(.system(size: 26, weight: .bold, design: .rounded))
                 .foregroundStyle(Theme.onAccent)
                 .frame(width: 48, height: 48)
                 .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .accessibilityHidden(true)
-            Text("New session").font(.title3.weight(.semibold))
-            Text(folder.isEmpty ? "Tell the agent what to do." : "Tell the agent what to do in \(folder).")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+            VStack(spacing: 6) {
+                Text("Ready for your first task").font(.title3.weight(.semibold))
+                if !folder.isEmpty {
+                    Text("The agent works in the **\(folder)** folder on your computer.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Text(path).font(.caption.monospaced()).foregroundStyle(.tertiary)
+                        .lineLimit(1).truncationMode(.head)
+                }
+            }
+            .multilineTextAlignment(.center)
+            VStack(spacing: 8) {
+                Text("Type below, or start with:").font(.footnote).foregroundStyle(.secondary)
+                ForEach(Self.examples, id: \.self) { example in
+                    Button { onPick(example) } label: {
+                        Text(example).font(.subheadline)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Theme.sunken, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Puts this text in the message box")
+                }
+            }
+            .padding(.top, 4)
         }
+        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 120)
+        .padding(.vertical, 90)
+        .accessibilityIdentifier("empty-conversation")
     }
 }
 
