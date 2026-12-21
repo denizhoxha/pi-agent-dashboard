@@ -69,8 +69,10 @@ struct PairView: View {
                 .frame(width: 60, height: 60)
                 .background(Theme.ink, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
                 .accessibilityHidden(true)
-            Text("Connect to your dashboard")
+            Text("Pi Mobile")
                 .font(.system(size: 30, weight: .bold))
+            Text("Connect to your pi-dashboard")
+                .font(.title3.weight(.semibold))
             Text("On your computer, open **Settings ▸ Gateway ▸ Connect a device**, then scan the QR code or paste the pairing link.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -124,6 +126,24 @@ struct PairView: View {
         Button("Pair") { pairing.start(payloadText: code, label: name) }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
+
+        VStack(alignment: .leading, spacing: 10) {
+            Text("No pi-dashboard yet?").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            Link(destination: Links.desktopLatest) {
+                Label("Get pi-dashboard for your computer", systemImage: "arrow.down.circle")
+                    .font(.callout)
+            }
+            Button {
+                app.startDemo()
+            } label: {
+                Label("Try the demo", systemImage: "play.circle")
+                    .font(.callout)
+            }
+        }
+        .tint(Theme.ink)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 
     private func approval(_ confirm: String) -> some View {

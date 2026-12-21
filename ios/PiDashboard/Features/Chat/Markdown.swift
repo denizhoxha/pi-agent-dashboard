@@ -278,12 +278,20 @@ private struct MarkdownTable: View {
     static func columnWidths(header: [String], rows: [[String]]) -> [CGFloat] {
         let columns = max(header.count, rows.map(\.count).max() ?? 0)
         var widths: [CGFloat] = (0..<columns).map { c in
-            let longest = ([header] + rows).map { $0.count > c ? $0[c].count : 0 }.max() ?? 0
-            return min(240, max(36, CGFloat(longest) * 8.5))
+            // Monospaced `code` is wider per character than body text.
+            let longest = ([header] + rows).map { row -> CGFloat in
+                guard row.count > c else { return 0 }
+                let cell = row[c]
+                return CGFloat(cell.count) * (cell.contains("`") ? 9.8 : 8.5)
+            }.max() ?? 0
+            return min(240, max(36, longest))
         }
         // Prefer fitting a phone-width column (wrapping the widest cells) over sideways scrolling.
+        // Code columns keep their width (wrapping file names mid-word reads badly); prose columns give way.
+        let codeColumn = (0..<columns).map { c in ([header] + rows).contains { $0.count > c && $0[c].contains("`") } }
         let target: CGFloat = 330 - CGFloat(columns) * 24
-        while widths.reduce(0, +) > target, let widest = widths.indices.max(by: { widths[$0] < widths[$1] }),
+        while widths.reduce(0, +) > target,
+              let widest = widths.indices.filter({ !codeColumn[$0] }).max(by: { widths[$0] < widths[$1] }),
               widths[widest] > 120 {
             widths[widest] -= 10
         }

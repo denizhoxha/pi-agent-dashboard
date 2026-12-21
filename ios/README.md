@@ -89,6 +89,6 @@ viewer, OpenSpec board, terminals, and loading earlier history (`history_backfil
 Debug builds can record every frame the app receives (long strings clipped):
 
 ```bash
-SIMCTL_CHILD_PI_EVENT_LOG=1 xcrun simctl launch booted com.gitrealm.pidashboard
-cat "$(xcrun simctl get_app_container booted com.gitrealm.pidashboard data)/tmp/pi-events.jsonl"
+SIMCTL_CHILD_PI_EVENT_LOG=1 xcrun simctl launch booted com.gitrealm.pimobile
+cat "$(xcrun simctl get_app_container booted com.gitrealm.pimobile data)/tmp/pi-events.jsonl"
 ```

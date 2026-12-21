@@ -11,6 +11,14 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var app = app
         Form {
+            if store.isDemo {
+                Section {
+                    Button("Leave the demo") { app.endDemo(); dismiss() }
+                    NavigationLink("Pair a server") { PairView() }
+                } footer: {
+                    Text("You're looking at sample sessions. Nothing here runs on a real computer.")
+                }
+            } else {
             Section("Servers") {
                 Picker("Active server", selection: $app.selectedServerId) {
                     ForEach(app.servers) { s in Text(s.displayName).tag(Optional(s.id)) }
@@ -37,9 +45,9 @@ struct SettingsView: View {
             } footer: {
                 Text("Also revoke the device on the dashboard under Settings ▸ Security ▸ Paired Devices.")
             }
-            Section("About") {
-                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–")
-                Link("pi-agent-dashboard on GitHub", destination: URL(string: "https://github.com/BlackBeltTechnology/pi-agent-dashboard")!)
+            }
+            Section {
+                NavigationLink { AboutView() } label: { Label("About Pi Mobile", systemImage: "info.circle") }
             }
         }
         .scrollContentBackground(.hidden)
