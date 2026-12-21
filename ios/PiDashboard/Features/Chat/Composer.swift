@@ -30,6 +30,13 @@ struct Composer: View {
             if !images.isEmpty || !files.isEmpty { AttachmentStrip(images: $images, files: $files) }
             TextField(placeholder, text: $text, axis: .vertical)
                 .lineLimit(1...8)
+                // Hardware keyboard: Return sends, Shift+Return adds a line. (Key presses only come
+                // from hardware keyboards; the on-screen Return still types a newline.)
+                .onKeyPress(.return, phases: .down) { press in
+                    if press.modifiers.contains(.shift) { return .ignored }
+                    if canSend { onSend() }
+                    return .handled
+                }
                 // Commands and shell lines must reach the agent exactly as typed.
                 .autocorrectionDisabled(text.hasPrefix("/") || text.hasPrefix("!"))
                 .textInputAutocapitalization(text.hasPrefix("/") || text.hasPrefix("!") ? .never : .sentences)
@@ -163,3 +170,4 @@ struct Composer: View {
         return "Message, /command, or !shell"
     }
 }
+

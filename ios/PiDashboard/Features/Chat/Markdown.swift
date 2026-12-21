@@ -238,12 +238,15 @@ private struct MarkdownBlockView: View {
     }
 }
 
-private struct MarkdownTable: View {
+struct MarkdownTable: View {
     let header: [String]
     let rows: [[String]]
+    @State private var available: CGFloat = 330
+
+    static let cellPadding: CGFloat = 12
 
     var body: some View {
-        let widths = Self.columnWidths(header: header, rows: rows)
+        let widths = Self.columnWidths(header: header, rows: rows, available: available)
         ScrollView(.horizontal, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 row(header, widths: widths)
@@ -258,6 +261,15 @@ private struct MarkdownTable: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .card(radius: 12)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Lay out for the space this transcript column really has (phone vs iPad).
+        .background {
+            GeometryReader { g in
+                Color.clear
+                    .onAppear { available = g.size.width }
+                    .onChange(of: g.size.width) { _, w in available = w }
+            }
+        }
     }
 
     private func row(_ cells: [String], widths: [CGFloat]) -> some View {
@@ -267,33 +279,41 @@ private struct MarkdownTable: View {
                     .textSelection(.enabled)
                     .frame(width: width, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, Self.cellPadding)
                     .padding(.vertical, 9)
             }
         }
     }
 
-    /// Text is laid out at fixed widths (so wrapped cells size their row
-    /// correctly); widths are estimated from the longest cell per column.
-    static func columnWidths(header: [String], rows: [[String]]) -> [CGFloat] {
-        let columns = max(header.count, rows.map(\.count).max() ?? 0)
-        var widths: [CGFloat] = (0..<columns).map { c in
-            // Monospaced `code` is wider per character than body text.
-            let longest = ([header] + rows).map { row -> CGFloat in
-                guard row.count > c else { return 0 }
-                let cell = row[c]
-                return CGFloat(cell.count) * (cell.contains("`") ? 9.8 : 8.5)
-            }.max() ?? 0
-            return min(240, max(36, longest))
+    /// Width a cell needs on one line, measured with the fonts it renders in.
+    static func naturalWidth(_ cell: String) -> CGFloat {
+        let body = UIFont.preferredFont(forTextStyle: .subheadline)
+        let code = UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .callout).pointSize, weight: .regular)
+        var width: CGFloat = 0
+        for (i, part) in cell.components(separatedBy: "`").enumerated() {
+            let plain = part.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "")
+            width += (plain as NSString).size(withAttributes: [.font: i % 2 == 1 ? code : body]).width
         }
-        // Prefer fitting a phone-width column (wrapping the widest cells) over sideways scrolling.
-        // Code columns keep their width (wrapping file names mid-word reads badly); prose columns give way.
-        let codeColumn = (0..<columns).map { c in ([header] + rows).contains { $0.count > c && $0[c].contains("`") } }
-        let target: CGFloat = 330 - CGFloat(columns) * 24
-        while widths.reduce(0, +) > target,
-              let widest = widths.indices.filter({ !codeColumn[$0] }).max(by: { widths[$0] < widths[$1] }),
-              widths[widest] > 120 {
-            widths[widest] -= 10
+        return ceil(width) + 2
+    }
+
+    /// Columns get their measured width; when the table is wider than the space available,
+    /// prose columns wrap first (code / file-name columns keep their width as long as they can).
+    static func columnWidths(header: [String], rows: [[String]], available: CGFloat) -> [CGFloat] {
+        let columns = max(header.count, rows.map(\.count).max() ?? 0)
+        guard columns > 0 else { return [] }
+        let all = [header] + rows
+        var widths: [CGFloat] = (0..<columns).map { c in
+            let longest = all.map { $0.count > c ? naturalWidth($0[c]) : 0 }.max() ?? 0
+            return min(max(available * 0.6, 240), max(36, longest))
+        }
+        let isCode = (0..<columns).map { c in all.contains { $0.count > c && $0[c].contains("`") } }
+        let target = max(available - CGFloat(columns) * cellPadding * 2 - 2, CGFloat(columns) * 80)
+        while widths.reduce(0, +) > target {
+            let candidates = widths.indices.filter { widths[$0] > 120 }
+            guard let widest = candidates.filter({ !isCode[$0] }).max(by: { widths[$0] < widths[$1] })
+                ?? candidates.max(by: { widths[$0] < widths[$1] }) else { break }
+            widths[widest] -= min(10, widths.reduce(0, +) - target)
         }
         return widths
     }
