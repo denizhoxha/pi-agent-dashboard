@@ -1,0 +1,82 @@
+# shellcheck shell=bash disable=SC2034
+# Shared settings + helpers for the Pi Mobile daily operator scripts.
+# Sourced by every step script; never run directly.
+set -euo pipefail
+
+# Steps switch branches; run from a stable copy so a checkout can never
+# rewrite the script that is executing.
+if [ -z "${PI_OPS_STABLE:-}" ]; then
+  _src="$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)"
+  _bin="${TMPDIR:-/tmp}/pi-mobile-ops/bin"
+  rm -rf "$_bin"; mkdir -p "$_bin"; cp "$_src"/*.sh "$_src"/*.txt "$_bin"/
+  PI_OPS_STABLE=1 exec bash "$_bin/$(basename "${BASH_SOURCE[1]}")" "$@"
+fi
+BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+FORK="${PI_FORK:-denizhoxha/pi-agent-dashboard}"
+UPSTREAM_REPO="${PI_UPSTREAM:-BlackBeltTechnology/pi-agent-dashboard}"
+UPSTREAM_URL="https://github.com/${UPSTREAM_REPO}"
+UPSTREAM_BRANCH="develop"   # upstream branch we follow
+MIRROR_BRANCH="develop"     # our pure mirror of it — never commit here
+APP_BRANCH="main"           # Pi Mobile — the default branch
+SYNC_PREFIX="sync/upstream-"
+TAG_PREFIX="mobile-v"
+
+REPO="$(git rev-parse --show-toplevel)"
+OPS="$REPO/ios/ops"
+OUT="$OPS/out"
+STATE="$OUT/state.env"
+REPORT="$OUT/report.md"
+ASSESSMENT="$OUT/assessment.md"
+WORK="${TMPDIR:-/tmp}/pi-mobile-ops"
+mkdir -p "$OUT" "$WORK"
+
+say()  { printf '\033[1m==> %s\033[0m\n' "$*"; }
+die()  { printf 'ERROR: %s\n' "$*" >&2; echo "RESULT: ERROR"; exit 1; }
+result() { echo "RESULT: $1"; }
+
+need_tools() {
+  local t
+  for t in git gh jq xcodegen xcodebuild xcrun; do
+    command -v "$t" >/dev/null || die "missing tool: $t"
+  done
+  gh auth status >/dev/null 2>&1 || die "gh is not logged in (run: gh auth login)"
+}
+
+need_clean_tree() {
+  [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] \
+    || die "working tree has uncommitted changes — commit or discard them first"
+}
+
+ensure_upstream_remote() {
+  git -C "$REPO" remote get-url upstream >/dev/null 2>&1 \
+    || git -C "$REPO" remote add upstream "$UPSTREAM_URL"
+  git -C "$REPO" fetch -q --no-tags upstream "$UPSTREAM_BRANCH"
+  git -C "$REPO" fetch -q --prune origin
+}
+
+load_state() {
+  [ -f "$STATE" ] || die "no $STATE — run 01-sync.sh first"
+  # shellcheck disable=SC1090
+  . "$STATE"
+}
+
+# Simulator used for tests. Override with PI_SIM="iPhone 17 Pro".
+sim_destination() {
+  local name="${PI_SIM:-iPhone 18 Pro}"
+  if ! xcrun simctl list devices available | grep -q "    $name ("; then
+    name="$(xcrun simctl list devices available -j \
+      | jq -r '[.devices[][] | select(.name|startswith("iPhone"))][0].name')"
+    [ -n "$name" ] && [ "$name" != "null" ] || die "no iPhone simulator installed"
+  fi
+  echo "platform=iOS Simulator,name=$name"
+}
+
+# Run xcodegen + unit tests in the given checkout. Log goes to $2.
+run_ios_tests() {
+  local root="$1" log="$2"
+  ( cd "$root/ios" && xcodegen generate --quiet >/dev/null \
+    && xcodebuild test -project PiDashboard.xcodeproj -scheme PiDashboard \
+         -destination "$(sim_destination)" \
+         -derivedDataPath "$WORK/DerivedData" ) >"$log" 2>&1
+}
