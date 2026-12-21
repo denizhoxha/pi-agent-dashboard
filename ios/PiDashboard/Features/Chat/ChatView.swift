@@ -25,8 +25,12 @@ struct ChatView: View {
 
     var body: some View {
         let prefs = store.displayPrefs(sessionId)
-        let rows = ChatRow.build(from: transcript.timeline, prefs: prefs, cwd: session?.cwd)
+        let rows = ChatRow.build(from: transcript.timeline, prefs: prefs, cwd: session?.cwd, live: isWorking)
         let retryRow = isWorking ? nil : ChatRow.retryTarget(rows)
+        // The newest turn: everything from the last user message on.
+        let latestStart = rows.lastIndex { if case .item(.user) = $0 { return true }; return false } ?? 0
+        let latestIds = Set(rows[latestStart...].map(\.id))
+        let keepCollapsed = prefs.bool("toolGroupDefaultCollapsed")
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
@@ -42,6 +46,8 @@ struct ChatView: View {
                     ForEach(rows) { row in
                         ChatRowView(row: row, showThinking: prefs.bool("reasoning"),
                                     live: isWorking && row.id == rows.last?.id,
+                                    latest: latestIds.contains(row.id),
+                                    expandWork: latestIds.contains(row.id) && !keepCollapsed,
                                     loadingEarlier: store.loadingEarlier.contains(sessionId),
                                     onLoadEarlier: { store.loadEarlier(sessionId) },
                                     onRetry: row.id == retryRow ? { store.retry(sessionId) } : nil,
@@ -140,8 +146,7 @@ struct ChatView: View {
                     draft = ""
                     images = []
                     files = []
-                    followBottom = true
-                    composerFocused = false
+                    followBottom = true   // keep the keyboard / focus so the next message can follow
                 } onStop: {
                     confirmAbort = true
                 }

@@ -112,4 +112,35 @@ final class ChatRowTests: XCTestCase {
         let warn = ChatItem.notice(Notice(id: "w", kind: .warning, text: "factory: model did not answer"))
         XCTAssertEqual(ChatRow.retryTarget(ChatRow.build(from: [user("u1"), err, warn], showThinking: true, showTools: true)), "e")
     }
+
+    /// While a turn runs, its notes stay in the live step list instead of flashing up as the
+    /// answer and then folding away when the next tool starts. The answer moves out at the end.
+    func testLiveTurnKeepsStreamingTextInsideTheActivity() {
+        let streaming = ChatItem.assistant(AssistantMessage(id: "a2", text: "Now the tests", thinking: "", model: nil,
+                                                            streaming: true, errorMessage: nil, timestamp: nil))
+        let items = [user("u1"), tool("t1"), assistant("a1", text: "checked"), tool("t2"), streaming]
+        let live = ChatRow.build(from: items, prefs: .standard, cwd: nil, live: true)
+        XCTAssertEqual(live.map(\.id), ["u1", "activity-u1"])
+        guard case .activity(_, let steps) = live[1] else { return XCTFail() }
+        XCTAssertEqual(steps.last?.id, "a2")
+        // Collapsed groups hide their live tail, so the text stays visible outside.
+        let collapsed = DisplayPrefs.standard.merged(with: ["toolGroupDefaultCollapsed": true])
+        XCTAssertEqual(ChatRow.build(from: items, prefs: collapsed, cwd: nil, live: true).last?.id, "a2")
+        // Earlier turns and finished turns are unaffected.
+        let done = ChatRow.build(from: items, prefs: .standard, cwd: nil, live: false)
+        XCTAssertEqual(done.map(\.id).prefix(3), ["u1", "activity-u1", "a2"])
+    }
+
+    func testTableFitsTheAvailableWidthWithMeasuredColumns() {
+        let header = ["Path", "What it is"]
+        let rows = [["`REPORT.md`", "The evaluation write-up: how planning and build went, tokens, timing, milestones, and bugs found"],
+                    ["`tools/`", "Helper scripts to drive the test"]]
+        let phone = MarkdownTable.columnWidths(header: header, rows: rows, available: 360)
+        let pad = MarkdownTable.columnWidths(header: header, rows: rows, available: 800)
+        XCTAssertLessThanOrEqual(phone.reduce(0, +) + 2 * 24, 360.5)
+        XCTAssertLessThan(phone[0], phone[1])                 // short code column stays narrow
+        XCTAssertLessThan(pad[0], 140)
+        XCTAssertGreaterThan(pad[1], phone[1])                // iPad gives prose room instead of wrapping
+    }
+
 }

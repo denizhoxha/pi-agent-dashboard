@@ -31,7 +31,8 @@ enum ChatRow: Identifiable, Hashable {
         return build(from: items, prefs: prefs, cwd: nil)
     }
 
-    static func build(from items: [ChatItem], prefs: DisplayPrefs, cwd: String?) -> [ChatRow] {
+    /// `live`: the last turn is still running.
+    static func build(from items: [ChatItem], prefs: DisplayPrefs, cwd: String?, live: Bool = false) -> [ChatRow] {
         let showThinking = prefs.bool("reasoning")
         var rows: [ChatRow] = []
         var turn: [ChatItem] = []
@@ -41,7 +42,7 @@ enum ChatRow: Identifiable, Hashable {
         var turnStart: Date?
 
         func hasContent(_ m: AssistantMessage) -> Bool { !m.text.isEmpty || m.errorMessage != nil }
-        func flushTurn() {
+        func flushTurn(last: Bool = false) {
             defer { turn = [] }
             // The final answer is the last assistant text with no tool call after it.
             var finalIndex: Int?
@@ -49,12 +50,16 @@ enum ChatRow: Identifiable, Hashable {
                 if case .tool = item { break }
                 if case .assistant(let m) = item, hasContent(m) { finalIndex = i; break }
             }
+            // A running turn may call another tool after this text; showing it as the answer
+            // and then folding it away made the chat flash at every step. It stays in the live
+            // step list and moves out once the turn ends (unless groups are kept collapsed).
+            if last, live, !prefs.bool("toolGroupDefaultCollapsed") { finalIndex = nil }
             // Steps: tool calls and interim notes. Reasoning-only and error-only messages
             // (failed attempts) are left out; errors are shown once, below.
             let steps = turn[..<(finalIndex ?? turn.count)].filter { step in
                 switch step {
                 case .tool(let t): prefs.showsTool(t.name)
-                case .assistant(let m): !m.text.isEmpty
+                case .assistant(let m): !m.text.isEmpty || (showThinking && !m.thinking.isEmpty)
                 default: false
                 }
             }
@@ -70,7 +75,7 @@ enum ChatRow: Identifiable, Hashable {
                    let end = turnEnd(turn, final: last, start: turnStart, prefs: prefs, cwd: cwd) {
                     rows.append(end)
                 }
-            } else if showThinking, case .assistant(let m)? = turn.last, m.streaming, !m.thinking.isEmpty {
+            } else if showThinking, case .assistant(let m)? = turn.last, m.streaming, !m.thinking.isEmpty, m.text.isEmpty {
                 rows.append(.item(.assistant(m)))   // reasoning as it streams
             }
         }
@@ -91,7 +96,7 @@ enum ChatRow: Identifiable, Hashable {
                 turn.append(item)
             }
         }
-        flushTurn()
+        flushTurn(last: true)
         return collapseErrors(rows)
     }
 
@@ -174,6 +179,10 @@ struct ChatRowView: View {
     let row: ChatRow
     let showThinking: Bool
     var live = false
+    /// Part of the newest turn: its reasoning starts open…
+    var latest = false
+    /// …and so does its work, unless "Keep tool groups collapsed" is on.
+    var expandWork = false
     var loadingEarlier = false
     var onLoadEarlier: () -> Void = {}
     /// Set on the failed turn's error row: shows a Retry button there.
@@ -183,10 +192,13 @@ struct ChatRowView: View {
 
     var body: some View {
         switch row {
-        case .activity(_, let steps): ActivityGroupView(steps: steps, live: live, showThinking: showThinking)
+        case .activity(_, let steps):
+            ActivityGroupView(steps: steps, live: live, showThinking: showThinking, startExpanded: expandWork)
         case .item(.user(let m)): UserBubble(message: m, onSendAgain: onSendAgain)
-        case .item(.assistant(let m)): AssistantBlock(message: m, showThinking: showThinking, onRetry: onRetry)
-        case .item(.tool(let t)): ActivityGroupView(steps: [.tool(t)], live: live, showThinking: showThinking)
+        case .item(.assistant(let m)):
+            AssistantBlock(message: m, showThinking: showThinking, thoughtOpen: latest, onRetry: onRetry)
+        case .item(.tool(let t)):
+            ActivityGroupView(steps: [.tool(t)], live: live, showThinking: showThinking, startExpanded: latest)
         case .item(.notice(let n)) where n.kind == .gap:
             GapRow(count: Int(n.text) ?? 0, loading: loadingEarlier, onLoad: onLoadEarlier)
         case .item(.notice(let n)) where n.kind == .marker:
@@ -270,12 +282,13 @@ struct UserBubble: View {
 struct AssistantBlock: View {
     let message: AssistantMessage
     let showThinking: Bool
+    var thoughtOpen = false
     var onRetry: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if showThinking && !message.thinking.isEmpty {
-                ThinkingView(message: message)
+                ThinkingView(message: message, startOpen: thoughtOpen)
             }
             if !message.text.isEmpty {
                 MarkdownText(text: message.text)
@@ -288,18 +301,22 @@ struct AssistantBlock: View {
     }
 }
 
-/// Collapsed "Thought" line; opens to the model's reasoning.
+/// The model's reasoning. Open while it streams (and in the newest turn); it grows
+/// downward in place, so nothing above it reflows as tokens arrive.
 struct ThinkingView: View {
     let message: AssistantMessage
-    @State private var expanded = false
+    @State private var expanded: Bool
     @Environment(\.displayPrefs) private var prefs
 
+    init(message: AssistantMessage, startOpen: Bool = false) {
+        self.message = message
+        _expanded = State(initialValue: startOpen)
+    }
+
     var body: some View {
-        // "Keep reasoning open until turn ends": stays open while the message streams,
-        // not just until the answer text starts.
+        // Streaming reasoning stays open; "Keep reasoning open until turn ends" keeps it
+        // open while the answer text streams too.
         let live = message.streaming && (message.text.isEmpty || prefs.bool("keepReasoningOpenUntilTurnEnds"))
-        // "Inline reasoning flow": the whole reasoning, not a rolling tail.
-        let inline = prefs.bool("reasoningInlineFlow")
         VStack(alignment: .leading, spacing: 8) {
             Button {
                 withChatMotion(prefs) { expanded.toggle() }
@@ -308,7 +325,7 @@ struct ThinkingView: View {
                     Image(systemName: "sparkle").font(.caption)
                     Text(live ? "Thinking…" : "Thought").font(.subheadline)
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .rotationEffect(.degrees(expanded || live ? 90 : 0))
                 }
                 .foregroundStyle(.secondary)
                 .contentShape(Rectangle())
@@ -317,14 +334,32 @@ struct ThinkingView: View {
             if expanded || live {
                 HStack(alignment: .top, spacing: 12) {
                     Capsule().fill(Theme.stroke).frame(width: 3)
-                    Text(live && !inline ? String(message.thinking.suffix(600)) : message.thinking)
-                        .font(.footnote)
-                        .lineSpacing(3)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
+                    reasoning
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    private var text: some View {
+        Text(message.thinking)
+            .font(.footnote)
+            .lineSpacing(3)
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// "Inline reasoning flow" shows all of it; otherwise long reasoning sits in a
+    /// capped box that keeps its newest lines in view (like the web's 400px block).
+    @ViewBuilder private var reasoning: some View {
+        if prefs.bool("reasoningInlineFlow") {
+            text
+        } else {
+            ScrollView { text }
+                .defaultScrollAnchor(.bottom)
+                .frame(maxHeight: 220)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -338,7 +373,16 @@ struct ActivityGroupView: View {
     let steps: [ChatItem]
     let live: Bool
     let showThinking: Bool
-    @State private var expanded = false
+    @State private var expanded: Bool
+
+    /// The newest turn's work starts open (unless "Keep tool groups collapsed"); older turns
+    /// start folded. Steps are appended in place — no sliding window that makes rows jump.
+    init(steps: [ChatItem], live: Bool, showThinking: Bool, startExpanded: Bool = false) {
+        self.steps = steps
+        self.live = live
+        self.showThinking = showThinking
+        _expanded = State(initialValue: startExpanded)
+    }
     @State private var detailId: String?
     @Environment(\.displayPrefs) private var prefs
 
@@ -377,9 +421,7 @@ struct ActivityGroupView: View {
     private var collapsible: Bool { steps.count > 3 || tools.count != steps.count }
     private var visible: [Segment] {
         let all = Self.segments(steps)
-        if !collapsible || expanded { return all }
-        // "Keep tool groups collapsed": no live preview of the latest steps either.
-        return live && !prefs.bool("toolGroupDefaultCollapsed") ? Array(all.suffix(3)) : []
+        return !collapsible || expanded ? all : []
     }
 
     var body: some View {
@@ -432,6 +474,7 @@ struct ActivityGroupView: View {
         case .notes(let notes):
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(notes, id: \.id) { m in
+                    if showThinking, !m.thinking.isEmpty { ThinkingView(message: m, startOpen: expanded && live) }
                     if !m.text.isEmpty { MarkdownText(text: m.text).font(.subheadline) }
                     if let err = m.errorMessage {
                         Label(err, systemImage: "exclamationmark.circle.fill")
