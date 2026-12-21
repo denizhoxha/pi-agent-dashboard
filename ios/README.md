@@ -49,6 +49,8 @@ To run on a device, pick your team under *Signing & Capabilities* (or set `DEVEL
 
 Step-by-step guide with screenshots: [docs/PAIRING.md](docs/PAIRING.md) (also linked from the app's first screen).
 
+A new session that won't start (projects with a slow first-run setup): [docs/SESSIONS.md](docs/SESSIONS.md).
+
 1. On the server, check that an https address is advertised. Either set `publicBaseUrls`
    (Settings ▸ Gateway), e.g. `https://pi.example.com`, or run a tunnel.
 2. On the desktop dashboard open **Settings ▸ Gateway ▸ Connect a device**. A QR code appears.

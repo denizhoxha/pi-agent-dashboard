@@ -161,8 +161,9 @@ final class StreamingUITests: XCTestCase {
     }
 
 
-    /// "New session here" starts a session in that folder and opens it.
-    func testNewSessionHereOpensTheNewSession() {
+    /// "New session here" goes straight to the session page, which shows the start-up and then
+    /// becomes the session — no second tap.
+    func testNewSessionHereOpensTheSessionPageAtOnce() {
         let app = XCUIApplication()
         app.launchArguments = ["-PiDemo", "-PiResetHidden", "-PiDemoSpawnDelay", "9000"]
         app.launch()
@@ -170,17 +171,32 @@ final class StreamingUITests: XCTestCase {
         XCTAssertTrue(actions.firstMatch.waitForExistence(timeout: 10))
         actions.element(boundBy: actions.count - 1).tap()
         app.buttons["New session here"].tap()
-        // While pi starts, the folder shows a card saying so (with a running timer).
-        let card = app.descendants(matching: .any)["starting-session"].firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 4), "a starting card appears right away")
-        XCTAssertTrue(card.label.contains("Starting new session"), card.label)
-        XCTAssertTrue(app.staticTexts["Ready for your first task"].waitForExistence(timeout: 15), "the new session opened")
-        XCTAssertFalse(app.descendants(matching: .any)["starting-session"].exists, "the card is gone once it started")
-        XCTAssertTrue(app.textViews["composer"].waitForExistence(timeout: 3))
-        // The empty session explains itself and offers example tasks that fill the composer.
-        XCTAssertTrue(app.staticTexts["Ready for your first task"].exists)
+        let starting = app.descendants(matching: .any)["starting-page"].firstMatch
+        XCTAssertTrue(starting.waitForExistence(timeout: 4), "the session page opens right away, showing start-up")
+        XCTAssertFalse(app.buttons["Folder actions"].isHittable, "we left the list")
+        XCTAssertTrue(app.staticTexts["Ready for your first task"].waitForExistence(timeout: 15),
+                      "it becomes the session by itself")
+        XCTAssertTrue(app.textViews["composer"].exists)
         app.buttons["Explain what this project does"].tap()
         XCTAssertEqual(app.textViews["composer"].value as? String, "Explain what this project does")
+    }
+
+
+    /// A start the dashboard gave up on: the page says why and offers recovery.
+    func testFailedStartShowsWhyAndOffersMoreTime() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PiDemo", "-PiResetHidden", "-PiDemoSpawnDelay", "1500", "-PiDemoSpawnFail"]
+        app.launch()
+        let actions = app.buttons.matching(identifier: "Folder actions")
+        XCTAssertTrue(actions.firstMatch.waitForExistence(timeout: 10))
+        actions.element(boundBy: actions.count - 1).tap()
+        app.buttons["New session here"].tap()
+        XCTAssertTrue(app.staticTexts["Couldn't start the session"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["retry-more-time"].exists, "offers more time when the dashboard waited 30 s")
+        XCTAssertTrue(app.buttons["Try again"].exists)
+        XCTAssertTrue(app.buttons["Back"].isHittable, "no toast covering the page")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'pi started in'")).count, 1,
+                       "the reason is shown once")
     }
 
 }

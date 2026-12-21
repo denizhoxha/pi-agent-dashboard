@@ -37,9 +37,70 @@ final class DashboardStore {
     }
     /// When the pending "New session here" was sent (drives the starting card's timer).
     private(set) var spawnStartedAt: Date?
+    /// The last start that failed, for the starting page (folder + why).
+    private(set) var spawnFailure: SpawnFailure?
+
+    struct SpawnFailure {
+        let cwd: String
+        let message: String
+        /// Set when the dashboard stopped pi for not connecting in time.
+        var timedOutAfterMs: Double? = nil
+    }
+
+    /// The dashboard's "new session connect time" (`spawnRegisterTimeoutMs`), when known.
+    var serverStartLimitMs: Double?
+    /// The dashboard allows at most this (Settings ▸ Sessions ▸ +Session register timeout).
+    static let maxServerStartLimitMs: Double = 120_000
+
+    /// A timed-out start can be retried with the dashboard's maximum wait.
+    var canAllowMoreStartTime: Bool {
+        guard let t = spawnFailure?.timedOutAfterMs else { return false }
+        return t < Self.maxServerStartLimitMs
+    }
+
+    /// How long the app waits with no answer at all: longer than the dashboard's own limit.
+    var appStartWaitSeconds: Double {
+        spawnWaitOverride ?? max(spawnFallbackSeconds, (serverStartLimitMs ?? 30_000) / 1000 + 20)
+    }
+    /// The folder of the last "New session here" (shown and retried by the starting page).
+    private(set) var lastSpawnCwd: String?
+
+    /// Set while the "starting a session" page is on screen.
+    var startingPageVisible = false
+
+    /// Selection value for the "starting a session" page.
+    static let startingSelection = "__starting__"
+
+    private func failSpawn(_ cwd: String, _ message: String, timedOutAfterMs: Double? = nil) {
+        pendingSpawn = nil
+        spawnFailure = SpawnFailure(cwd: cwd, message: message, timedOutAfterMs: timedOutAfterMs)
+        // The starting page shows the failure itself; elsewhere a toast does.
+        if !startingPageVisible { toast = Toast(text: message, isError: true) }
+    }
+
+    /// Raise the dashboard's connect time to its maximum, then start again in the same folder.
+    /// Projects with a first-run setup (installing, building) need the extra time once.
+    func retryWithMoreTime() async {
+        guard let client = live?.activeClient else { return retrySpawn() }
+        do {
+            _ = try await client.put("/api/config", body: ["spawnRegisterTimeoutMs": .number(Self.maxServerStartLimitMs)])
+            serverStartLimitMs = Self.maxServerStartLimitMs
+        } catch {
+            toast = Toast(text: "Couldn't change the dashboard's wait time from here. On your computer: Settings ▸ Sessions ▸ "
+                          + "+Session register timeout → 120000.", isError: true)
+        }
+        retrySpawn()
+    }
+
+    func retrySpawn() {
+        guard let cwd = spawnFailure?.cwd ?? lastSpawnCwd else { return }
+        spawnSession(cwd: cwd)
+    }
     /// Give up waiting after this long with no session and no error. The server itself stops
     /// a pi that hasn't connected after 30 s (and says so), so this only covers silence.
     var spawnFallbackSeconds: Double = 45
+    /// Tests: a fixed wait instead of one derived from the dashboard's limit.
+    var spawnWaitOverride: Double?
     private var spawnWatch: Task<Void, Never>?
     private var pendingResume: String?
     /// Raw events per session, kept so backfilled history can be slotted in order.
@@ -497,6 +558,9 @@ final class DashboardStore {
         }
         applyPluginCategories(plugins: try? await client.get("/api/plugins"),
                               runtime: try? await client.get("/api/plugins/runtime-clients"))
+        if let cfg = try? await client.get("/api/config"), let ms = cfg["spawnRegisterTimeoutMs"]?.double {
+            serverStartLimitMs = ms
+        }
         if let r = try? await client.get("/api/custom-event-groups"), let list = r["groups"]?.array, !list.isEmpty {
             eventGroups = list.compactMap { g in
                 guard let id = g["id"]?.string else { return nil }
@@ -635,17 +699,17 @@ final class DashboardStore {
     func spawnSession(cwd: String) {
         let requestId = UUID().uuidString
         if hiddenAt[cwd] != nil { showFolder(cwd) }
+        spawnFailure = nil
+        lastSpawnCwd = cwd
         pendingSpawn = (requestId, cwd)
         spawnStartedAt = .now
         spawnWatch?.cancel()
-        let wait = spawnFallbackSeconds
+        let wait = appStartWaitSeconds
         spawnWatch = Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled, let self, self.pendingSpawn?.requestId == requestId else { return }
-            self.pendingSpawn = nil
-            self.toast = Toast(text: "Started a session in \((cwd as NSString).lastPathComponent), but didn't hear back from "
-                               + "the dashboard. Check the dashboard on your computer; the session may still appear.",
-                               isError: true)
+            self.failSpawn(cwd, "Started a session in \((cwd as NSString).lastPathComponent), but didn't hear back from "
+                           + "the dashboard. Check the dashboard on your computer; the session may still appear.")
         }
         send(["type": "spawn_session", "cwd": .string(cwd), "requestId": .string(requestId)])
     }
@@ -813,22 +877,23 @@ final class DashboardStore {
         case "spawn_register_timeout":
             // pi was started but never connected back; the server stopped it.
             let cwd = frame["cwd"]?.string ?? pendingSpawn?.cwd ?? ""
-            if pendingSpawn?.cwd == cwd || pendingSpawn == nil { pendingSpawn = nil }
             let secs = Int((frame["timeoutMs"]?.double ?? 30000) / 1000)
             let lastLine = (frame["stderrTail"]?.string ?? "")
                 .split(separator: "\n").last.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
-            toast = Toast(text: "pi started in \((cwd as NSString).lastPathComponent) but never connected to the dashboard "
-                          + "(\(secs)s), so it was stopped." + (lastLine.isEmpty ? "" : " Last output: \(lastLine)")
-                          + " The folder's pi setup may be slow or waiting for input — see the dashboard on your computer.",
-                          isError: true)
+            let message = "pi started in \((cwd as NSString).lastPathComponent) but never connected to the dashboard "
+                + "(\(secs)s), so it was stopped." + (lastLine.isEmpty ? "" : " Last output: \(lastLine)")
+                + " The folder's pi setup may be slow or waiting for input — see the dashboard on your computer."
+            if pendingSpawn == nil || pendingSpawn?.cwd == cwd {
+                failSpawn(cwd, message, timedOutAfterMs: frame["timeoutMs"]?.double ?? 30_000)
+            }
+            else { toast = Toast(text: message, isError: true) }
         case "spawn_error":
-            pendingSpawn = nil
-            toast = Toast(text: frame["message"]?.string ?? frame["error"]?.string ?? "Couldn't start a session.",
-                          isError: true)
+            failSpawn(frame["cwd"]?.string ?? pendingSpawn?.cwd ?? lastSpawnCwd ?? "",
+                      frame["message"]?.string ?? frame["error"]?.string ?? "Couldn't start a session.")
         case "spawn_result":
             if frame["success"]?.bool == false {
-                pendingSpawn = nil
-                toast = Toast(text: frame["message"]?.string ?? "Couldn't start a session.", isError: true)
+                failSpawn(frame["cwd"]?.string ?? pendingSpawn?.cwd ?? lastSpawnCwd ?? "",
+                          frame["message"]?.string ?? "Couldn't start a session.")
             }
         case "process_list_update":
             if let sid = frame["sessionId"]?.string {

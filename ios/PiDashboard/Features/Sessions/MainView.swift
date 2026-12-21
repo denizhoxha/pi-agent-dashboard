@@ -13,7 +13,9 @@ struct MainView: View {
         NavigationSplitView {
             SessionListView(store: store, selection: $selection, showSettings: $showSettings)
         } detail: {
-            if let id = selection, store.sessions[id] != nil {
+            if selection == DashboardStore.startingSelection {
+                StartingSessionPage(store: store) { selection = nil }
+            } else if let id = selection, store.sessions[id] != nil {
                 ChatView(store: store, sessionId: id)
                     .id(id)
             } else {
@@ -31,7 +33,7 @@ struct MainView: View {
             #endif
             if selection == nil, horizontalSizeClass == .regular { selection = savedSelection }
         }
-        .onChange(of: selection) { _, id in savedSelection = id }
+        .onChange(of: selection) { _, id in if id != DashboardStore.startingSelection { savedSelection = id } }
         .overlay(alignment: .top) {
             if let toast = store.toast {
                 ToastView(toast: toast)
@@ -67,4 +69,74 @@ struct ToastView: View {
             .padding(.horizontal, 16)
             .padding(.top, 6)
     }
+}
+
+/// Opened straight away by "New session here": shows pi starting, then the list's
+/// spawnedSessionId hand-off swaps in the real session; on failure, why and Try again.
+struct StartingSessionPage: View {
+    let store: DashboardStore
+    let onClose: () -> Void
+
+    private var folder: String { ((store.spawningCwd ?? store.spawnFailure?.cwd ?? store.lastSpawnCwd ?? "") as NSString).lastPathComponent }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Spacer()
+            if let failure = store.spawnFailure, store.spawningCwd == nil {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 34)).foregroundStyle(Theme.danger)
+                Text("Couldn't start the session").font(.title3.weight(.semibold))
+                Text(failure.message).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if failure.timedOutAfterMs != nil {
+                    Text("Projects that set themselves up on first start (installing packages, building) can take "
+                         + "longer than the dashboard waits. Trying again usually gets further each time.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                VStack(spacing: 10) {
+                    if store.canAllowMoreStartTime {
+                        Button {
+                            Task { await store.retryWithMoreTime() }
+                        } label: {
+                            Text("Try again with more time (2 min)").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("retry-more-time")
+                    }
+                    HStack(spacing: 12) {
+                        Button("Back", action: onClose).buttonStyle(.bordered)
+                        Button("Try again") { store.retrySpawn() }
+                            .buttonStyle(store.canAllowMoreStartTime ? AnyPrimitiveButtonStyle(.bordered) : AnyPrimitiveButtonStyle(.borderedProminent))
+                    }
+                }
+                .tint(Theme.accent)
+                .padding(.top, 6)
+            } else {
+                ProgressView().controlSize(.large)
+                Text("Starting new session…").font(.title3.weight(.semibold))
+                if !folder.isEmpty {
+                    Text("pi is starting in **\(folder)** on your computer.\nThis page becomes the session as soon as it's ready.")
+                        .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                if let since = store.spawnStartedAt {
+                    Text(since, style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(Theme.working)
+                }
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity)
+        .background(Theme.background.ignoresSafeArea())
+        .navigationTitle("New session")
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("starting-page")
+        .onAppear { store.startingPageVisible = true }
+        .onDisappear { store.startingPageVisible = false }
+    }
+}
+
+/// Lets a view pick a built-in button style at run time.
+struct AnyPrimitiveButtonStyle: PrimitiveButtonStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: PrimitiveButtonStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
 }

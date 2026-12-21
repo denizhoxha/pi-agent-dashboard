@@ -214,6 +214,11 @@ enum DemoScript {
             let args = ProcessInfo.processInfo.arguments
             let delay = args.firstIndex(of: "-PiDemoSpawnDelay").flatMap { args.indices.contains($0 + 1) ? Int(args[$0 + 1]) : nil } ?? 2500
             try? await Task.sleep(for: .milliseconds(delay))
+            if args.contains("-PiDemoSpawnFail") {   // UI tests: the dashboard gave up on pi
+                store.handle(["type": "spawn_register_timeout", "cwd": .string(cwd), "timeoutMs": 30000,
+                              "stderrTail": "worktreeInit: pnpm install…"])
+                return
+            }
             store.handle(["type": "session_added", "spawnRequestId": message["requestId"] ?? .null,
                           "session": session(id, cwd: cwd, status: "active", name: "New session",
                                              branch: "main", cost: 0, context: 0.01, agoSeconds: 0)])

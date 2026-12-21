@@ -72,6 +72,7 @@ struct SessionListView: View {
                         }
                     } onNewSession: {
                         store.spawnSession(cwd: folder.cwd)
+                        selection = DashboardStore.startingSelection   // open the session page now
                     }
                 }
             }
