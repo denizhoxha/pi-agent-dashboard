@@ -16,9 +16,14 @@ struct ServerProfile: Codable, Identifiable, Hashable, Sendable {
         return list.compactMap(URL.init(string:)).filter { $0.scheme == "https" }
     }
 
+    /// The built-in demo "server" (never stored in the Keychain).
+    static let demo = ServerProfile(id: "demo", label: "Demo", urls: [], pinnedPublicKey: "",
+                                    pairedAt: Date(timeIntervalSince1970: 0), lastURL: nil)
+
     /// What to call this server in the UI: its host (`label` is this device's own name).
     var displayName: String {
-        (lastURL ?? urls.first).flatMap { URL(string: $0)?.host } ?? label
+        if id == Self.demo.id { return "Demo" }
+        return (lastURL ?? urls.first).flatMap { URL(string: $0)?.host } ?? label
     }
 }
 

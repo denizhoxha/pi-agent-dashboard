@@ -48,9 +48,14 @@ final class DashboardStore {
     private var retryTask: Task<Void, Never>?
     private var wantsConnection = false
 
+    /// Demo mode: no server; `DemoScript` plays the server's part.
+    var isDemo: Bool { profile.id == ServerProfile.demo.id }
+
     init(profile: ServerProfile) {
         self.profile = profile
     }
+
+    func markDemoReplayed(_ ids: [String]) { replayed.formUnion(ids) }
 
     // MARK: - Derived
 
@@ -105,6 +110,11 @@ final class DashboardStore {
     // MARK: - Connection
 
     func start() {
+        if isDemo {
+            connection = .connected
+            DemoScript.seed(self)
+            return
+        }
         wantsConnection = true
         guard live == nil else { return }
         connect()
@@ -125,6 +135,7 @@ final class DashboardStore {
     }
 
     func reconnectNow() {
+        guard !isDemo else { return }
         retryTask?.cancel()
         live?.disconnect()
         live = nil
@@ -283,6 +294,7 @@ final class DashboardStore {
     var outbox: ((JSONValue) -> Void)?
     private func send(_ message: JSONValue) {
         outbox?(message)
+        if isDemo { DemoScript.respond(to: message, in: self); return }
         live?.send(message)
     }
 

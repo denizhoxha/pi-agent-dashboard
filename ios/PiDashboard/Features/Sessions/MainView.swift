@@ -24,7 +24,13 @@ struct MainView: View {
             }
         }
         .tint(Theme.ink)
-        .onAppear { if selection == nil, horizontalSizeClass == .regular { selection = savedSelection } }
+        .onAppear {
+            #if DEBUG
+            let args = ProcessInfo.processInfo.arguments
+            if let i = args.firstIndex(of: "-PiOpen"), i + 1 < args.count { selection = args[i + 1]; return }
+            #endif
+            if selection == nil, horizontalSizeClass == .regular { selection = savedSelection }
+        }
         .onChange(of: selection) { _, id in savedSelection = id }
         .overlay(alignment: .top) {
             if let toast = store.toast {

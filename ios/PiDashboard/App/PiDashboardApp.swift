@@ -25,14 +25,36 @@ final class AppModel {
         }
     }
 
+    /// Showing the built-in demo instead of a paired server.
+    private(set) var inDemo = false
+
+    func startDemo() {
+        store?.stop()
+        inDemo = true
+        let s = DashboardStore(profile: .demo)
+        store = s
+        s.start()
+    }
+
+    func endDemo() {
+        inDemo = false
+        store = nil
+        activateSelected()
+    }
+
     init() {
         let saved = UserDefaults.standard.string(forKey: "selectedServer")
         selectedServerId = servers.first(where: { $0.id == saved })?.id ?? servers.first?.id
         activateSelected()
+        #if DEBUG
+        // For App Store screenshots: launch straight into the demo.
+        if ProcessInfo.processInfo.arguments.contains("-PiDemo") { startDemo() }
+        #endif
     }
 
     func reloadServers(select id: String? = nil) {
         servers = ServerVault.load()
+        if id != nil { inDemo = false }
         if let id { selectedServerId = id }
         else if selectedServerId == nil || !servers.contains(where: { $0.id == selectedServerId }) {
             selectedServerId = servers.first?.id
@@ -46,6 +68,7 @@ final class AppModel {
     }
 
     private func activateSelected() {
+        guard !inDemo else { return }
         guard let id = selectedServerId, let profile = servers.first(where: { $0.id == id }) else {
             store?.stop(); store = nil; return
         }
