@@ -66,5 +66,9 @@
   "screenshots": {
     "APP_IPHONE_67": "screenshots/iphone-6.9",
     "APP_IPAD_PRO_3GEN_129": "screenshots/ipad-13"
-  }
+  },
+  "excludeTerritories": [
+    "CHN"
+  ],
+  "_excludeTerritories": "China mainland needs an ICP filing, a security assessment and an AIGC declaration that an individual developer cannot provide. 07-production.sh --exclude-eu additionally leaves out the EU until the Digital Services Act trader status is declared."
 }

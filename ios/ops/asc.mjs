@@ -4,7 +4,7 @@
 //   node ios/ops/asc.mjs check
 //   node ios/ops/asc.mjs wait-build  --version 1.0.1 --build 3 [--timeout 3600]
 //   node ios/ops/asc.mjs testflight  --version 1.0.1 --build 3 --notes notes.txt
-//   node ios/ops/asc.mjs production  --version 1.0.1 --build 3 [--whats-new notes.txt] [--submit]
+//   node ios/ops/asc.mjs production  --version 1.0.1 --build 3 [--whats-new notes.txt] [--exclude-eu] [--submit]
 //   node ios/ops/asc.mjs status          (builds, review states, groups, testers + their invite state)
 //   node ios/ops/asc.mjs invite          (re-send TestFlight invites to the internal group)
 //
@@ -221,6 +221,31 @@ async function ensurePricingAndAvailability(appId) {
   }
 }
 
+const EU = ["AUT", "BEL", "BGR", "HRV", "CYP", "CZE", "DNK", "EST", "FIN", "FRA", "DEU", "GRC", "HUN", "IRL", "ITA",
+  "LVA", "LTU", "LUX", "MLT", "NLD", "POL", "PRT", "ROU", "SVK", "SVN", "ESP", "SWE"];
+
+/** Every territory available except metadata.excludeTerritories (and the EU with --exclude-eu). */
+async function ensureTerritories(appId) {
+  const exclude = new Set([...(META.excludeTerritories || []), ...(opt("exclude-eu") === true ? EU : [])]);
+  const av = (await get(`/v1/apps/${appId}/appAvailabilityV2`)).data;
+  const rows = [];
+  for (let next = `/v2/appAvailabilities/${av.id}/territoryAvailabilities?limit=200&include=territory`; next; ) {
+    const r = await get(next); rows.push(...r.data); next = r.links?.next;
+  }
+  let changed = 0;
+  for (const ta of rows) {
+    const terr = ta.relationships?.territory?.data?.id;
+    const want = !exclude.has(terr);
+    if (ta.attributes.available !== want) {
+      await patchAttrs("territoryAvailabilities", ta.id, { available: want });
+      changed++;
+    }
+  }
+  const live = rows.length - [...exclude].filter((t) => rows.some((r) => r.relationships?.territory?.data?.id === t)).length;
+  log(`availability: ${live} countries/regions${exclude.size ? ` (left out: ${[...exclude].length > 5 ? "EU, " : ""}${[...exclude].filter((t) => !EU.includes(t)).join(", ")})` : ""}${changed ? `, ${changed} changed` : ""}`);
+  out("AVAILABLE_TERRITORIES", String(live));
+}
+
 async function ensureAppInfo(appId) {
   const infos = (await get(`/v1/apps/${appId}/appInfos`)).data;
   const info = infos.find((i) => EDITABLE.has(i.attributes.state || i.attributes.appStoreState)) || infos[0];
@@ -290,6 +315,7 @@ async function uploadScreenshots(locId) {
 async function production(appId, version, buildNo, submit) {
   const b = await waitBuild(appId, version, buildNo, Number(opt("timeout", 3600)));
   await ensurePricingAndAvailability(appId);
+  await ensureTerritories(appId);
   await ensureAppInfo(appId);
   const { v, first } = await ensureVersion(appId, version);
 
