@@ -78,7 +78,17 @@ struct ToolImage: Hashable, Sendable {
 }
 
 struct Notice: Hashable, Sendable {
-    enum Kind: Hashable, Sendable { case error, info }
+    enum Kind: Hashable, Sendable {
+        case error, info, warning, success
+        init(level: String?) {
+            switch level {
+            case "error": self = .error
+            case "warning": self = .warning
+            case "success": self = .success
+            default: self = .info
+            }
+        }
+    }
     var id: String
     var kind: Kind
     var text: String
@@ -102,6 +112,8 @@ struct PendingPrompt: Identifiable, Hashable, Sendable {
     var options: [String]
     var defaultValue: String?
     var message: String?
+    /// Steps of a `batch` prompt (several questions answered together).
+    var questions: [BatchQuestion] = []
 
     init?(frame: JSONValue) {
         guard let sid = frame["sessionId"]?.string,
@@ -114,6 +126,7 @@ struct PendingPrompt: Identifiable, Hashable, Sendable {
         options = p["options"]?.array?.compactMap { $0.string ?? $0["label"]?.string } ?? []
         defaultValue = p["defaultValue"]?.string
         message = p["metadata"]?["message"]?.string
+        questions = p["metadata"]?["questions"]?.array?.compactMap(BatchQuestion.init(json:)) ?? []
     }
 
     /// Encodes an answer exactly like upstream `encodePromptAnswer`.
@@ -121,5 +134,50 @@ struct PendingPrompt: Identifiable, Hashable, Sendable {
     static func encode(confirmed: Bool) -> String { confirmed ? "true" : "false" }
     static func encode(values: [String]) -> String {
         JSONValue.array(values.map { .string($0) }).compactText
+    }
+    /// Batch: a JSON array index-aligned with `questions` (`{confirmed}`, `{value}` or `{values}`).
+    static func encode(batch answers: [BatchAnswer]) -> String {
+        JSONValue.array(answers.map(\.json)).compactText
+    }
+}
+
+struct BatchQuestion: Hashable, Sendable {
+    var method: String          // confirm | select | multiselect | input
+    var title: String
+    var message: String?
+    var options: [String]
+    var placeholder: String?
+    var allowOther: Bool
+
+    init?(json: JSONValue) {
+        guard let method = json["method"]?.string, let title = json["title"]?.string else { return nil }
+        self.method = method
+        self.title = title
+        message = json["message"]?.string
+        options = json["options"]?.array?.compactMap { $0.string ?? $0["label"]?.string } ?? []
+        placeholder = json["placeholder"]?.string
+        allowOther = json["allowOther"]?.bool ?? false
+    }
+}
+
+enum BatchAnswer: Hashable, Sendable {
+    case confirmed(Bool)
+    case value(String)
+    case values([String])
+
+    var json: JSONValue {
+        switch self {
+        case .confirmed(let b): ["confirmed": .bool(b)]
+        case .value(let s): ["value": .string(s)]
+        case .values(let v): ["values": .array(v.map { .string($0) })]
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .confirmed(let b): b ? "Yes" : "No"
+        case .value(let s): s
+        case .values(let v): v.isEmpty ? "None" : v.joined(separator: ", ")
+        }
     }
 }
