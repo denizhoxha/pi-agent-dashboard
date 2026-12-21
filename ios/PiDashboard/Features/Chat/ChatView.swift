@@ -12,6 +12,7 @@ struct ChatView: View {
     @State private var confirmKill = false
     @State private var confirmEnd = false
     @State private var showViewOptions = false
+    @AppStorage(DisplayPrefs.foldInterimKey) private var foldInterim = true
     @FocusState private var composerFocused: Bool
     @State private var loadTimedOut = false
     @State private var images: [PromptImage] = []
@@ -24,7 +25,7 @@ struct ChatView: View {
     private var isWorking: Bool { session?.status == .streaming || transcript.retry != nil }
 
     var body: some View {
-        let prefs = store.displayPrefs(sessionId)
+        let prefs = store.displayPrefs(sessionId).folding(foldInterim)
         let rows = ChatRow.build(from: transcript.timeline, prefs: prefs, cwd: session?.cwd, live: isWorking)
         let retryRow = isWorking ? nil : ChatRow.retryTarget(rows)
         // The newest turn: everything from the last user message on.
@@ -203,6 +204,7 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showViewOptions) {
             NavigationStack { DisplayPrefsView(store: store, sessionId: sessionId) }
+                .pageSizedSheet()
         }
         .sheet(isPresented: $showProcesses) {
             ProcessesView(processes: store.processes(sessionId)) { store.killProcess(sessionId, pgid: $0.pgid) }
@@ -369,5 +371,12 @@ private struct TokenStatsStrip: View {
 
     static func short(_ n: Double) -> String {
         n >= 1_000_000 ? String(format: "%.1fM", n / 1_000_000) : n >= 1000 ? String(format: "%.1fk", n / 1000) : "\(Int(n))"
+    }
+}
+
+extension View {
+    /// iPad: a page-sized sheet, so a long options list and its preview both fit.
+    @ViewBuilder func pageSizedSheet() -> some View {
+        if #available(iOS 18.0, *) { presentationSizing(.page) } else { self }
     }
 }

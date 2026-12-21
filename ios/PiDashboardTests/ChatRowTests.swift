@@ -143,4 +143,21 @@ final class ChatRowTests: XCTestCase {
         XCTAssertGreaterThan(pad[1], phone[1])                // iPad gives prose room instead of wrapping
     }
 
+
+    /// "Fold in-between messages" off: the model's own messages stay in the conversation;
+    /// only the runs of tool calls between them are grouped (each run named after what precedes it).
+    func testUnfoldedTurnKeepsMessagesInlineAndGroupsToolRuns() {
+        var prefs = DisplayPrefs.standard
+        prefs.foldInterim = false
+        let items = [user("u1"), tool("t1"), assistant("a1", text: "checking"), tool("t2"), tool("t3"),
+                     assistant("a2", text: "done")]
+        let rows = ChatRow.build(from: items, prefs: prefs, cwd: nil)
+        XCTAssertEqual(rows.map(\.id), ["u1", "activity-u1", "a1", "activity-a1", "a2"])
+        guard case .activity(_, let second) = rows[3] else { return XCTFail() }
+        XCTAssertEqual(second.map(\.id), ["tool-t2", "tool-t3"])
+        // Live turns stay unfolded too (no special casing, nothing jumps).
+        XCTAssertEqual(ChatRow.build(from: items, prefs: prefs, cwd: nil, live: true).map(\.id),
+                       ["u1", "activity-u1", "a1", "activity-a1", "a2"])
+    }
+
 }

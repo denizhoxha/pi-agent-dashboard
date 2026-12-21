@@ -431,6 +431,7 @@ final class DashboardStore {
         var base = globalDisplayPrefs ?? .standard
         base.pluginToolCategory = pluginToolCategory
         base.pluginCategoryDefaults = Dictionary(toolCategories.map { ($0.id, $0.isOn) }) { a, _ in a }
+        base.foldInterim = UserDefaults.standard.object(forKey: DisplayPrefs.foldInterimKey) as? Bool ?? true
         guard let id = sessionId else { return base }
         return base.merged(with: sessions[id]?.raw["displayPrefsOverride"])
     }
