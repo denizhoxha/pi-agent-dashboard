@@ -3,47 +3,73 @@ import SwiftUI
 struct SessionRow: View {
     let session: SessionInfo
     var pendingPrompts: Int = 0
+    var selected: Bool = false
+
+    private var needsYou: Bool { pendingPrompts > 0 || session.needsInput }
+
+    /// Unnamed sessions fall back to the folder name, which the section header
+    /// already shows — the branch tells them apart better.
+    private var branchIsTitle: Bool {
+        session.displayTitle == session.folderName && !(session.gitBranch ?? "").isEmpty
+    }
+    private var title: String { branchIsTitle ? session.gitBranch ?? "" : session.displayTitle }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            StatusDot(session: session).padding(.top, 5)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text(session.displayTitle).font(.body.weight(.medium)).lineLimit(1)
-                    Spacer(minLength: 4)
+        HStack(alignment: .top, spacing: 12) {
+            StatusGlyph(session: session, needsYou: needsYou)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title).font(.body.weight(.semibold)).lineLimit(1)
+                    Spacer(minLength: 6)
                     if let d = session.badgeDate {
-                        Text(d, format: .relative(presentation: .numeric, unitsStyle: .narrow))
-                            .font(.caption2).foregroundStyle(.secondary)
+                        Group {
+                            // Clocks differ slightly between phone and server; never show "in 0s".
+                            if d.timeIntervalSinceNow > -30 {
+                                Text("now")
+                            } else {
+                                Text(d, format: .relative(presentation: .numeric, unitsStyle: .narrow))
+                            }
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Text(activityLine).font(.caption).foregroundStyle(activityColor).lineLimit(1)
-                HStack(spacing: 8) {
-                    if let m = session.model {
-                        Text(Self.shortModel(m)).lineLimit(1)
-                    }
-                    if session.cost > 0 {
-                        Text(session.cost, format: .currency(code: "USD").precision(.fractionLength(2)))
-                    }
-                    if let f = session.contextFraction {
-                        ContextGauge(fraction: f).frame(width: 36, height: 4)
-                    }
-                    if let b = session.gitBranch {
-                        Label(b, systemImage: "arrow.triangle.branch").lineLimit(1)
-                    }
-                    if session.processCount > 0 {
-                        Label("\(session.processCount)", systemImage: "gearshape.2")
-                    }
-                }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .labelStyle(.titleAndIcon)
+                Text(activityLine).font(.subheadline).foregroundStyle(activityColor).lineLimit(1)
+                meta
             }
         }
-        .padding(.vertical, 2)
+        .padding(14)
+        .card(stroke: selected ? Theme.ink.opacity(0.55) : Theme.stroke)
+        .contentShape(Rectangle())
+    }
+
+    private var meta: some View {
+        HStack(spacing: 10) {
+            if let m = session.model {
+                Text(Self.shortModel(m)).lineLimit(1)
+            }
+            if session.cost > 0 {
+                Text(String(format: "$%.2f", session.cost))
+            }
+            if let b = session.gitBranch, !branchIsTitle {
+                Label(b, systemImage: "arrow.triangle.branch").lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if let f = session.contextFraction {
+                HStack(spacing: 4) {
+                    ContextRing(fraction: f).frame(width: 12, height: 12)
+                    Text("\(Int(f * 100))%").monospacedDigit()
+                }
+                .accessibilityLabel("Context \(Int(f * 100)) percent used")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .labelStyle(CompactLabelStyle())
+        .padding(.top, 2)
     }
 
     private var activityLine: String {
-        if pendingPrompts > 0 || session.needsInput { return "Needs you" }
+        if needsYou { return "Needs you" }
         if session.compacting { return "Compacting context…" }
         if session.resuming { return "Resuming…" }
         switch session.status {
@@ -56,10 +82,10 @@ struct SessionRow: View {
     }
 
     private var activityColor: Color {
-        if pendingPrompts > 0 || session.needsInput { return .purple }
-        if session.unreadReason == "crash" && session.unread { return .red }
-        if session.status == .streaming { return .orange }
-        if session.unread { return .cyan }
+        if needsYou { return Theme.needsYou }
+        if session.unreadReason == "crash" && session.unread { return Theme.danger }
+        if session.status == .streaming { return Theme.working }
+        if session.unread { return Theme.unread }
         return .secondary
     }
 
@@ -68,39 +94,62 @@ struct SessionRow: View {
     }
 }
 
-struct StatusDot: View {
-    let session: SessionInfo
-    @State private var pulse = false
-
-    var body: some View {
-        Circle()
-            .fill(color)
-            .frame(width: 10, height: 10)
-            .opacity(session.status == .streaming && pulse ? 0.35 : 1)
-            .animation(session.status == .streaming ? .easeInOut(duration: 0.8).repeatForever() : .default, value: pulse)
-            .onAppear { pulse = true }
-    }
-
-    private var color: Color {
-        if session.needsInput { return .purple }
-        if session.unread && session.unreadReason == "crash" { return .red }
-        switch session.status {
-        case .streaming: return .orange
-        case .active, .idle: return session.unread ? .cyan : .green
-        case .ended: return session.unread ? .cyan : .gray.opacity(0.5)
+private struct CompactLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon
+            configuration.title
         }
     }
 }
 
-struct ContextGauge: View {
-    let fraction: Double
+/// Tinted tile that says what the session is doing at a glance.
+struct StatusGlyph: View {
+    let session: SessionInfo
+    var needsYou: Bool = false
+
     var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                Capsule().fill(.secondary.opacity(0.25))
-                Capsule().fill(fraction > 0.85 ? Color.red : fraction > 0.6 ? .orange : .green)
-                    .frame(width: g.size.width * fraction)
-            }
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(color)
+            .symbolEffect(.pulse, isActive: session.status == .streaming && !needsYou)
+            .frame(width: 36, height: 36)
+            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+    }
+
+    private var crashed: Bool { session.unread && session.unreadReason == "crash" }
+
+    private var symbol: String {
+        if needsYou { return "questionmark" }
+        if crashed { return "exclamationmark" }
+        switch session.status {
+        case .streaming: return "bolt.fill"
+        case .active, .idle: return session.unread ? "checkmark" : "circle.fill"
+        case .ended: return session.unread ? "checkmark" : "moon.fill"
+        }
+    }
+
+    private var color: Color {
+        if needsYou { return Theme.needsYou }
+        if crashed { return Theme.danger }
+        switch session.status {
+        case .streaming: return Theme.working
+        case .active, .idle: return session.unread ? Theme.unread : Theme.ok
+        case .ended: return session.unread ? Theme.unread : .secondary
+        }
+    }
+}
+
+struct ContextRing: View {
+    let fraction: Double
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.secondary.opacity(0.25), lineWidth: 2.5)
+            Circle().trim(from: 0, to: fraction)
+                .stroke(fraction > 0.85 ? Theme.danger : fraction > 0.6 ? Theme.working : Theme.ok,
+                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
         }
     }
 }

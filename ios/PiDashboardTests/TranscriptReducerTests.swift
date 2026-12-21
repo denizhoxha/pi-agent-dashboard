@@ -51,4 +51,45 @@ final class TranscriptReducerTests: XCTestCase {
         XCTAssertEqual(r.items.count, 1)
         XCTAssertEqual(r.lastSeq, 5)
     }
+
+    /// The server announces a tool call before the assistant message that
+    /// requested it has ended; the late `message_end` must not add a second copy.
+    func testMessageEndAfterToolCallDoesNotDuplicateAssistant() {
+        var r = TranscriptReducer()
+        let partial: JSONValue = ["message": ["role": "assistant", "content": [["type": "text", "text": "Let me check"]]]]
+        let full: JSONValue = ["message": ["role": "assistant", "content": [
+            ["type": "text", "text": "Let me check"], ["type": "toolCall", "id": "t1", "name": "bash"]]]]
+        r.apply(seq: 1, event: ev("message_start", partial))
+        r.apply(seq: 2, event: ev("message_update", partial))
+        r.apply(seq: 3, event: ev("tool_call", ["toolCallId": "t1", "toolName": "bash", "input": ["command": "ls"]]))
+        r.apply(seq: 4, event: ev("message_end", full))
+        r.apply(seq: 5, event: ev("tool_execution_end", ["toolCallId": "t1", "toolName": "bash", "isError": false]))
+        XCTAssertEqual(r.items.map(\.id), ["a1", "tool-t1"])
+        guard case .assistant(let a) = r.items[0] else { return XCTFail() }
+        XCTAssertFalse(a.streaming)
+
+        // A genuinely new assistant message after the tool still gets its own row.
+        r.apply(seq: 6, event: ev("message_start", ["message": ["role": "assistant", "content": [["type": "text", "text": "Done"]]]]))
+        XCTAssertEqual(r.items.count, 3)
+    }
+
+    /// A snapshot of the message that was just closed must update it, not add a copy.
+    func testRepeatedSnapshotOfClosedAssistantDoesNotDuplicate() {
+        var r = TranscriptReducer()
+        let partial: JSONValue = ["message": ["role": "assistant", "content": [["type": "text", "text": "All do"]]]]
+        let full: JSONValue = ["message": ["role": "assistant", "content": [["type": "text", "text": "All done"]]]]
+        r.apply(seq: 1, event: ev("message_start", partial))
+        r.apply(seq: 2, event: ev("message_end", full))
+        r.apply(seq: 3, event: ev("message_end", full))
+        r.apply(seq: 4, event: ev("message_start", full))
+        r.apply(seq: 5, event: ev("message_end", full))
+        XCTAssertEqual(r.items.count, 1)
+        guard case .assistant(let a) = r.items[0] else { return XCTFail() }
+        XCTAssertEqual(a.text, "All done")
+        XCTAssertFalse(a.streaming)
+
+        // Different text right after is a new message.
+        r.apply(seq: 6, event: ev("message_start", ["message": ["role": "assistant", "content": [["type": "text", "text": "Next"]]]]))
+        XCTAssertEqual(r.items.count, 2)
+    }
 }

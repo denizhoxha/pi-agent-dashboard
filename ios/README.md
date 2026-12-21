@@ -67,6 +67,7 @@ sequenceDiagram
 
 | Path | Purpose |
 |---|---|
+| `PiDashboard/DesignSystem/` | Theme palette + shared pieces (cards, chips, code block, primary button) |
 | `PiDashboard/Core/Networking/` | REST client, pairing payload + pairing flow, Keychain-backed server list |
 | `PiDashboard/Core/Security/` | Keychain, Ed25519 server identity + device key, base64url |
 | `PiDashboard/Core/Live/` | WebSocket connection, `DashboardStore` (app state), `TranscriptReducer` (events → chat rows) |

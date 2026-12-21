@@ -5,13 +5,15 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     let store: DashboardStore
     @State private var confirmForget: ServerProfile?
+    @AppStorage("showThinking") private var showThinking = true
+    @AppStorage("showTools") private var showTools = true
 
     var body: some View {
         @Bindable var app = app
         Form {
             Section("Servers") {
                 Picker("Active server", selection: $app.selectedServerId) {
-                    ForEach(app.servers) { s in Text(s.label).tag(Optional(s.id)) }
+                    ForEach(app.servers) { s in Text(s.displayName).tag(Optional(s.id)) }
                 }
                 NavigationLink("Pair another server") { PairView() }
             }
@@ -21,9 +23,15 @@ struct SettingsView: View {
                 LabeledContent("Identity") {
                     Text(store.profile.id).font(.caption2.monospaced()).lineLimit(1).truncationMode(.middle)
                 }
+                LabeledContent("This device", value: store.profile.label)
                 LabeledContent("Paired", value: store.profile.pairedAt.formatted(date: .abbreviated, time: .shortened))
                 Button("Reconnect") { store.reconnectNow() }
             }
+            Section("Conversation") {
+                Toggle("Show thinking", systemImage: "sparkle", isOn: $showThinking)
+                Toggle("Show tool calls", systemImage: "square.stack.3d.up", isOn: $showTools)
+            }
+            .tint(Theme.ok)
             Section {
                 Button("Forget this server", role: .destructive) { confirmForget = store.profile }
             } footer: {
@@ -34,9 +42,13 @@ struct SettingsView: View {
                 Link("pi-agent-dashboard on GitHub", destination: URL(string: "https://github.com/BlackBeltTechnology/pi-agent-dashboard")!)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background.ignoresSafeArea())
+        .tint(Theme.ink)
         .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        .confirmationDialog("Forget \(confirmForget?.label ?? "")?", isPresented: Binding(
+        .confirmationDialog("Forget \(confirmForget?.displayName ?? "")?", isPresented: Binding(
             get: { confirmForget != nil }, set: { if !$0 { confirmForget = nil } }), titleVisibility: .visible) {
             Button("Forget", role: .destructive) {
                 if let s = confirmForget { app.forget(s) }

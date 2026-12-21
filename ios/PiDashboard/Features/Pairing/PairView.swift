@@ -9,74 +9,40 @@ struct PairView: View {
     @State private var showScanner = false
 
     var body: some View {
-        Form {
-            Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Image(systemName: "pi")
-                        .font(.system(size: 40, weight: .bold))
-                        .foregroundStyle(.tint)
-                    Text("Connect to your pi-dashboard")
-                        .font(.title2.bold())
-                    Text("On the desktop dashboard open **Settings ▸ Gateway ▸ Connect a device**. Scan the QR code, or paste the pairing link.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 6)
-            }
-
-            switch pairing.phase {
-            case .idle, .failed:
-                Section("Pairing code") {
-                    Button {
-                        showScanner = true
-                    } label: {
-                        Label("Scan QR code", systemImage: "qrcode.viewfinder")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                hero
+                switch pairing.phase {
+                case .idle, .failed:
+                    entry
+                case .verifying:
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Verifying server identity…")
+                        Spacer()
                     }
-                    TextField("https://…/pair#…  or  pi:pair:v1.…", text: $code, axis: .vertical)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.footnote.monospaced())
-                        .lineLimit(1...4)
-                    Button("Paste from clipboard") {
-                        if let s = UIPasteboard.general.string { code = s }
-                    }
-                }
-                Section("This device") {
-                    TextField("Device name", text: $name)
-                }
-                if case .failed(let msg) = pairing.phase {
-                    Section { Label(msg, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
-                }
-                Section {
-                    Button("Pair") { pairing.start(payloadText: code, label: name) }
-                        .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .frame(maxWidth: .infinity)
-                        .bold()
-                }
-            case .verifying:
-                Section {
-                    HStack { ProgressView(); Text("Verifying server identity…").padding(.leading, 8) }
-                }
-            case .waitingForApproval(let confirm):
-                Section("Approve on the dashboard") {
-                    Text("Type this code into the approval dialog on your desktop dashboard:")
-                        .font(.callout)
-                    Text(Self.group(confirm))
-                        .font(.system(size: 40, weight: .semibold, design: .monospaced))
-                        .frame(maxWidth: .infinity)
-                        .textSelection(.enabled)
-                        .padding(.vertical, 8)
-                    HStack { ProgressView(); Text("Waiting for approval…").foregroundStyle(.secondary) }
-                    Button("Cancel", role: .cancel) { pairing.cancel() }
-                }
-            case .done(let profile):
-                Section {
-                    Label("Paired with \(profile.label)", systemImage: "checkmark.seal.fill")
-                        .foregroundStyle(.green)
+                    .padding(16)
+                    .card()
+                case .waitingForApproval(let confirm):
+                    approval(confirm)
+                case .done(let profile):
+                    Label("Paired with \(profile.displayName)", systemImage: "checkmark.seal.fill")
+                        .foregroundStyle(Theme.ok)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .card()
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Pair")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(app.servers.isEmpty ? .hidden : .automatic, for: .navigationBar)
         .sheet(isPresented: $showScanner) {
             QRScannerSheet { value in
                 showScanner = false
@@ -93,6 +59,94 @@ struct PairView: View {
         .onOpenURL { url in
             code = url.absoluteString
         }
+    }
+
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("π")
+                .font(.system(size: 34, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.background)
+                .frame(width: 60, height: 60)
+                .background(Theme.ink, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                .accessibilityHidden(true)
+            Text("Connect to your dashboard")
+                .font(.system(size: 30, weight: .bold))
+            Text("On your computer, open **Settings ▸ Gateway ▸ Connect a device**, then scan the QR code or paste the pairing link.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineSpacing(3)
+        }
+        .padding(.top, 12)
+    }
+
+    @ViewBuilder private var entry: some View {
+        Button {
+            showScanner = true
+        } label: {
+            Label("Scan QR code", systemImage: "qrcode.viewfinder")
+        }
+        .buttonStyle(PrimaryButtonStyle())
+
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Or paste the pairing link").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            TextField("https://…/pair#…  or  pi:pair:v1.…", text: $code, axis: .vertical)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .font(.footnote.monospaced())
+                .lineLimit(1...4)
+                .accessibilityLabel("Pairing link")
+            HStack {
+                PasteButton(payloadType: String.self) { strings in
+                    if let s = strings.first { code = s.trimmingCharacters(in: .whitespacesAndNewlines) }
+                }
+                .buttonBorderShape(.capsule)
+                .tint(Theme.ink)
+                Spacer()
+                if !code.isEmpty {
+                    Button("Clear") { code = "" }.font(.footnote).tint(.secondary)
+                }
+            }
+        }
+        .padding(16)
+        .card()
+
+        VStack(alignment: .leading, spacing: 10) {
+            Text("This device").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            TextField("Device name", text: $name)
+        }
+        .padding(16)
+        .card()
+
+        if case .failed(let msg) = pairing.phase {
+            NoticeRow(notice: Notice(id: "pair-error", kind: .error, text: msg))
+        }
+
+        Button("Pair") { pairing.start(payloadText: code, label: name) }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
+    }
+
+    private func approval(_ confirm: String) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Approve on the dashboard").font(.headline)
+            Text("Type this code into the approval dialog on your computer.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Text(Self.group(confirm))
+                .font(.system(size: 42, weight: .semibold, design: .monospaced))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+                .background(Theme.sunken, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .textSelection(.enabled)
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Waiting for approval…").foregroundStyle(.secondary)
+                Spacer()
+                Button("Cancel", role: .cancel) { pairing.cancel() }.tint(Theme.ink)
+            }
+        }
+        .padding(16)
+        .card()
     }
 
     static func group(_ code: String) -> String {
